@@ -1,0 +1,362 @@
+import express from 'express';
+import http from 'http';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { WebSocketServer, WebSocket } from 'ws';
+import { createServer as createViteServer } from 'vite';
+import { createPlayerState, GameRoom } from './src/server/gameRoom';
+import { ClientMessage, ServerMessage } from './src/shared/gameTypes';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const PORT = Number(process.env.PORT) || 3000;
+const IS_PROD = process.env.NODE_ENV === 'production';
+
+interface ClientSession {
+  ws: WebSocket;
+  clientId: string;
+  roomCode: string | null;
+  playerId: string | null;
+}
+
+const rooms = new Map<string, GameRoom>();
+const sessions = new Map<WebSocket, ClientSession>();
+
+function generateRoomCode(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = '';
+  for (let i = 0; i < 4; i++) {
+    code += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return rooms.has(code) ? generateRoomCode() : code;
+}
+
+function sendMsg(ws: WebSocket, msg: ServerMessage): void {
+  if (ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify(msg));
+  }
+}
+
+function broadcastRoomState(room: GameRoom): void {
+  for (const session of sessions.values()) {
+    if (session.roomCode === room.code) {
+      sendMsg(session.ws, {
+        type: 'room:state',
+        room: room.getStateForPlayer(session.playerId ?? undefined),
+      });
+    }
+  }
+}
+
+function getOpenRoomSummaries() {
+  return [...rooms.values()]
+    .filter((r) => r.phase === 'LOBBY' && r.hasConnectedHumans())
+    .map((r) => r.getSummary())
+    .slice(0, 12);
+}
+
+function broadcastRoomListToLobbyBrowsers(): void {
+  const list = getOpenRoomSummaries();
+  for (const session of sessions.values()) {
+    if (!session.roomCode) {
+      sendMsg(session.ws, { type: 'room:list_result', rooms: list });
+    }
+  }
+}
+
+function cleanupStaleRooms(): void {
+  const now = Date.now();
+  for (const [code, room] of rooms.entries()) {
+    const empty = !room.hasConnectedHumans();
+    const idleTooLong = now - room.lastActivityMs > 20 * 60 * 1000;
+    if ((empty && now - room.lastActivityMs > 90_000) || idleTooLong) {
+      room.clearTimers();
+      rooms.delete(code);
+    }
+  }
+}
+
+setInterval(cleanupStaleRooms, 30_000);
+
+async function startServer() {
+  const app = express();
+  app.use(express.json());
+
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true, rooms: rooms.size });
+  });
+
+  app.get('/api/rooms', (_req, res) => {
+    res.json({ rooms: getOpenRoomSummaries() });
+  });
+
+  const server = http.createServer(app);
+  const wss = new WebSocketServer({ server, path: '/ws' });
+
+  wss.on('connection', (ws) => {
+    const clientId = `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    const session: ClientSession = {
+      ws,
+      clientId,
+      roomCode: null,
+      playerId: null,
+    };
+    sessions.set(ws, session);
+    sendMsg(ws, { type: 'connected', clientId });
+    sendMsg(ws, { type: 'room:list_result', rooms: getOpenRoomSummaries() });
+
+    ws.on('message', (raw) => {
+      let msg: ClientMessage;
+      try {
+        msg = JSON.parse(String(raw)) as ClientMessage;
+      } catch {
+        sendMsg(ws, { type: 'error', message: 'Invalid command payload.' });
+        return;
+      }
+
+      handleClientMessage(session, msg);
+    });
+
+    ws.on('close', () => {
+      if (session.roomCode && session.playerId) {
+        const room = rooms.get(session.roomCode);
+        if (room) {
+          room.markDisconnected(session.playerId);
+          if (!room.hasConnectedHumans() && room.phase === 'LOBBY') {
+            room.clearTimers();
+            rooms.delete(room.code);
+          }
+        }
+      }
+      sessions.delete(ws);
+      broadcastRoomListToLobbyBrowsers();
+    });
+  });
+
+  if (!IS_PROD) {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.resolve(__dirname, 'dist');
+    app.use(express.static(distPath));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distPath, 'index.html'));
+    });
+  }
+
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`Crownfall Arena server listening on http://0.0.0.0:${PORT}`);
+  });
+}
+
+function handleClientMessage(session: ClientSession, msg: ClientMessage): void {
+  const { ws } = session;
+
+  if (msg.type === 'room:list') {
+    sendMsg(ws, { type: 'room:list_result', rooms: getOpenRoomSummaries() });
+    return;
+  }
+
+  if (msg.type === 'room:create') {
+    // Leave existing room if any
+    leaveCurrentRoom(session);
+
+    const code = generateRoomCode();
+    const playerId = session.clientId;
+    const playerName = (msg.playerName || 'Commander').trim().slice(0, 18) || 'Commander';
+    const maxPlayers = Math.min(8, Math.max(2, msg.maxPlayers ?? 6));
+    const hostPlayer = createPlayerState(playerId, playerName, msg.classId, false);
+
+    const room = new GameRoom(code, hostPlayer, maxPlayers, (updatedRoom) => {
+      broadcastRoomState(updatedRoom);
+    });
+
+    rooms.set(code, room);
+    session.roomCode = code;
+    session.playerId = playerId;
+
+    if (msg.quickSoloBots) {
+      room.startMatch(playerId);
+    }
+
+    sendMsg(ws, {
+      type: 'room:joined',
+      roomCode: code,
+      playerId,
+      room: room.getStateForPlayer(playerId),
+    });
+    broadcastRoomListToLobbyBrowsers();
+    return;
+  }
+
+  if (msg.type === 'room:join') {
+    const code = (msg.code || '').trim().toUpperCase();
+    const room = rooms.get(code);
+    if (!room) {
+      sendMsg(ws, { type: 'error', message: `Room "${code}" was not found.` });
+      return;
+    }
+
+    leaveCurrentRoom(session);
+    const targetPlayerId = msg.playerId || session.clientId;
+    const res = room.addHumanPlayer(targetPlayerId, msg.playerName, msg.classId);
+    if (typeof res === 'string') {
+      sendMsg(ws, { type: 'error', message: res });
+      return;
+    }
+
+    session.roomCode = code;
+    session.playerId = res.id;
+
+    sendMsg(ws, {
+      type: 'room:joined',
+      roomCode: code,
+      playerId: res.id,
+      room: room.getStateForPlayer(res.id),
+    });
+    broadcastRoomListToLobbyBrowsers();
+    return;
+  }
+
+  if (msg.type === 'room:leave') {
+    leaveCurrentRoom(session);
+    sendMsg(ws, { type: 'room:list_result', rooms: getOpenRoomSummaries() });
+    return;
+  }
+
+  // All subsequent messages require active room membership
+  if (!session.roomCode || !session.playerId) {
+    sendMsg(ws, { type: 'error', message: 'You are not in a match room.' });
+    return;
+  }
+  const room = rooms.get(session.roomCode);
+  if (!room) {
+    session.roomCode = null;
+    sendMsg(ws, { type: 'error', message: 'Room no longer exists.' });
+    return;
+  }
+
+  let err: string | null = null;
+
+  switch (msg.type) {
+    case 'lobby:select_class':
+      err = room.selectClass(session.playerId, msg.classId);
+      break;
+    case 'lobby:add_bot':
+      err = room.addBot(session.playerId, msg.classId);
+      broadcastRoomListToLobbyBrowsers();
+      break;
+    case 'lobby:remove_bot':
+      err = room.removeBot(session.playerId, msg.botId);
+      broadcastRoomListToLobbyBrowsers();
+      break;
+    case 'lobby:set_max_players':
+      err = room.setMaxPlayers(session.playerId, msg.maxPlayers);
+      broadcastRoomListToLobbyBrowsers();
+      break;
+    case 'lobby:start':
+      err = room.startMatch(session.playerId);
+      broadcastRoomListToLobbyBrowsers();
+      break;
+    case 'prep:pick_card': {
+      const result = room.pickCard(session.playerId, msg.cardId);
+      if (result.error) {
+        err = result.error;
+      } else if (result.outcome) {
+        sendMsg(ws, {
+          type: 'turn:outcome',
+          playerId: session.playerId,
+          outcome: result.outcome,
+        });
+      }
+      break;
+    }
+    case 'prep:resign_to_shopping':
+      err = room.resignToShopping(session.playerId);
+      break;
+    case 'relic:equip':
+      err = room.equipRelic(session.playerId, msg.relicId, msg.replaceRelicId);
+      break;
+    case 'relic:unequip':
+      err = room.unequipRelic(session.playerId, msg.relicId);
+      break;
+    case 'relic:upgrade':
+      err = room.upgradeRelic(session.playerId, msg.relicId, msg.useMaterials);
+      break;
+    case 'relic:merge':
+      err = room.mergeRelics(session.playerId, msg.relicIdA, msg.relicIdB);
+      break;
+    case 'relic:scrap':
+      err = room.scrapRelic(session.playerId, msg.relicId);
+      break;
+    case 'blacksmith:craft':
+      err = room.craftRelicFromMaterials(session.playerId);
+      break;
+    case 'blacksmith:close':
+      err = room.closeBlacksmith(session.playerId);
+      break;
+    case 'shop:buy_item':
+      err = room.buyShopItem(session.playerId, msg.itemId);
+      break;
+    case 'shop:close':
+      err = room.closeShop(session.playerId);
+      break;
+    case 'gamble:roll': {
+      const result = room.rollGamble(session.playerId, msg.wager);
+      if (result.error) {
+        err = result.error;
+      } else if (result.outcome) {
+        sendMsg(ws, {
+          type: 'turn:outcome',
+          playerId: session.playerId,
+          outcome: result.outcome,
+        });
+      }
+      break;
+    }
+    case 'gamble:cancel':
+      err = room.cancelGamble(session.playerId);
+      break;
+    case 'levelup:pick':
+      err = room.pickLevelUpSkill(session.playerId, msg.draftId, msg.skillId);
+      break;
+    case 'prep:finish_early':
+      err = room.finishPrepEarly(session.playerId);
+      break;
+    case 'battle:ready_next':
+      err = room.readyForNextStage(session.playerId);
+      break;
+    case 'game:play_again':
+      err = room.playAgain(session.playerId);
+      broadcastRoomListToLobbyBrowsers();
+      break;
+  }
+
+  if (err) {
+    sendMsg(ws, { type: 'error', message: err });
+  }
+}
+
+function leaveCurrentRoom(session: ClientSession): void {
+  if (!session.roomCode || !session.playerId) return;
+  const room = rooms.get(session.roomCode);
+  if (room) {
+    room.removePlayer(session.playerId);
+    if (!room.hasConnectedHumans()) {
+      room.clearTimers();
+      rooms.delete(room.code);
+    }
+  }
+  session.roomCode = null;
+  session.playerId = null;
+  broadcastRoomListToLobbyBrowsers();
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start Crownfall Arena server:', err);
+  process.exit(1);
+});

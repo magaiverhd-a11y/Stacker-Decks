@@ -1,0 +1,6 @@
+{
+  "name": "Crownfall Arena",
+  "description": "Multiplayer battle royale auto-battler where heroes train across stage maps for 5 turns before clashing in 1v1 arena duels until one champion remains.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
