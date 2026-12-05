@@ -1,4 +1,4 @@
-export type HeroClassId = 'vanguard' | 'shadowblade' | 'pyromancer' | 'warden' | 'necromancer';
+export type HeroClassId = 'vanguard' | 'shadowblade' | 'pyromancer' | 'warden' | 'necromancer' | 'megumin';
 export type MonsterArchetype = 'beast' | 'marauder' | 'golem' | 'wraith' | 'yeti';
 
 export type RelicCategory = 'blade' | 'aegis' | 'charm';
@@ -6,10 +6,15 @@ export type GearRarity = 'common' | 'rare' | 'epic' | 'legendary';
 
 export type BuildPathId =
   | 'Warrior'
+  | 'Bloodbath'
   | 'Thief'
+  | 'Minstrel'
   | 'Ranger'
+  | 'Beastmaster'
   | 'Wizard'
-  | 'Necromancer';
+  | 'Explosion'
+  | 'Necromancer'
+  | 'Witch';
 
 export type SkillTree = BuildPathId;
 export type SkillKind = 'passive' | 'active';
@@ -41,9 +46,37 @@ export type SkillId =
   | 'thief_shadow_ambush'
   | 'thief_rip_armor'
   | 'thief_phantom_guard'
-  // Other 3 Paths (existing Passives/Triggers)
+  // 4 Bloodbath Path Passives
+  | 'bloodbath_passive'
+  | 'bloodbath_active'
+  | 'bloodbath_vital_surge'
+  | 'bloodbath_relentless_fury'
+  // 4 Minstrel Path Passives
+  | 'minstrel_passive'
+  | 'minstrel_active'
+  | 'minstrel_nimble_footwork'
+  | 'minstrel_virtuoso_tempo'
+  // 4 Ranger Path Passives
   | 'ranger_passive'
   | 'ranger_active'
+  | 'ranger_quiver_tempo'
+  | 'ranger_eagle_eye'
+  // 4 Beastmaster Path Passives
+  | 'beastmaster_passive'
+  | 'beastmaster_active'
+  | 'beastmaster_thick_hide'
+  | 'beastmaster_feral_bond'
+  // 4 Witch Path Passives
+  | 'witch_passive'
+  | 'witch_active'
+  | 'witch_coven_elixir'
+  | 'witch_malefic_hex'
+  // 4 Explosion Path Passives
+  | 'explosion_passive'
+  | 'explosion_active'
+  | 'explosion_crimson_bunker'
+  | 'explosion_familiar_pact'
+  // Other 2 Paths (existing Passives/Triggers)
   | 'wizard_passive'
   | 'wizard_active'
   | 'necromancer_passive'
@@ -92,8 +125,8 @@ export interface BuildPathMeta {
   passiveName: string;
   shortRole: string;
   summary: string;
-  counters: [BuildPathId, BuildPathId];
-  weakTo: [BuildPathId, BuildPathId];
+  counters: BuildPathId[];
+  weakTo: BuildPathId[];
   evenVs?: BuildPathId;
   whyStrong: string;
   whyWeak: string;
@@ -178,7 +211,10 @@ export type PrepSkillId =
   | 'warden_verdant_blessing'
   | 'necromancer_hex_ritual'
   | 'necromancer_bone_armor'
-  | 'necromancer_blood_pact';
+  | 'necromancer_blood_pact'
+  | 'megumin_crimson_chant'
+  | 'megumin_chomusuke_guard'
+  | 'megumin_eyepatch_seal';
 
 export interface PrepSkillDefinition {
   id: PrepSkillId;
@@ -204,7 +240,10 @@ export type UltimateChoiceId =
   | 'warden_sanctuary_roots'
   | 'necromancer_soul_harvest'
   | 'necromancer_plague_eruption'
-  | 'necromancer_lich_aegis';
+  | 'necromancer_lich_aegis'
+  | 'megumin_explosion'
+  | 'megumin_crimson_nova'
+  | 'megumin_bakuretsu_finale';
 
 export interface UltimateChoiceDefinition {
   id: UltimateChoiceId;
@@ -264,7 +303,48 @@ export type TurnCardId =
   | 'thief_shadow_dance'
   | 'beastmaster_primal_stampede'
   | 'artificer_omega_prism'
-  | 'occultist_abyssal_ritual';
+  | 'occultist_abyssal_ritual'
+  // 6 Bloodbath Path Active Skills
+  | 'bloodbath_rending_cleave'
+  | 'bloodbath_crimson_flurry'
+  | 'bloodbath_blood_sacrifice'
+  | 'bloodbath_savage_rampage'
+  | 'bloodbath_undying_roar'
+  | 'bloodbath_berserker_cataclysm'
+  // 6 Minstrel Path Active Skills
+  | 'minstrel_flourish'
+  | 'minstrel_feint_step'
+  | 'minstrel_crescendo_slash'
+  | 'minstrel_ballad_of_blades'
+  | 'minstrel_phantom_waltz'
+  | 'minstrel_grand_finale'
+  // 3 Expanded Ranger Path Active Skills (ranged multi-strike & precision)
+  | 'ranger_twin_volley'
+  | 'ranger_heartpiercer'
+  | 'ranger_deadeye_barrage'
+  // 4 New Beastmaster Path Active Skills (paired with alpha_roar & beastmaster_primal_stampede)
+  | 'beastmaster_fang_command'
+  | 'beastmaster_wild_mend'
+  | 'beastmaster_pack_ambush'
+  | 'beastmaster_behemoth_roar'
+  // 6 Witch Path Active Skills (Hexes, Volatile Brews & Cauldron Detonations)
+  | 'witch_hex_bolt'
+  | 'witch_bubbling_brew'
+  | 'witch_venom_tincture'
+  | 'witch_wither_ward'
+  | 'witch_boil_over'
+  | 'witch_grand_cauldron'
+  // 3 Megumin Starter Active Skills
+  | 'megumin_chant_verse'
+  | 'megumin_staff_bonk'
+  | 'megumin_familiar_shield'
+  // 6 Explosion Path Active Skills (Ultimate Cycling, Chant Power & Familiar Escort)
+  | 'explosion_mana_chant'
+  | 'explosion_bodyguard_call'
+  | 'explosion_aether_battery'
+  | 'explosion_bunker_ward'
+  | 'explosion_familiar_rally'
+  | 'explosion_apocalypse_rite';
 
 export interface TurnCardDefinition {
   id: TurnCardId;
@@ -321,7 +401,13 @@ export type RelicTriggerId =
   | 'runeforged_prism'
   | 'aether_scepter'
   | 'blighted_chalice'
-  | 'soul_ward_mantle';
+  | 'soul_ward_mantle'
+  | 'berserker_fang'
+  | 'gilded_lute'
+  | 'deadeye_longbow'
+  | 'primal_totem'
+  | 'coven_cauldron'
+  | 'crimson_staff';
 
 export interface RelicItem {
   id: string;
@@ -507,6 +593,14 @@ export interface ActiveShopState {
   title: string;
   variant?: 'bazaar' | 'academy';
   items: ShopItemOffer[];
+  rerollCount: number;
+  rerollCost: number;
+}
+
+export interface BankPayoutInfo {
+  stage: number;
+  principal: number;
+  interest: number;
 }
 
 export type GambleStationMode = 'fortune_altar' | 'relic_roulette' | 'cursed_dice_pit';
@@ -572,9 +666,12 @@ export interface TurnActionOutcome {
   foundNothing?: boolean;
   expGained: number;
   goldDelta: number;
+  materialsDelta?: number;
   royaleHpDelta: number;
   leveledUp: boolean;
   newLevel: number;
+  badgeLabel?: string;
+  diceRoll?: [number, number];
   relicFound?: RelicItem;
   relicEquipped?: boolean;
   companionRecruited?: PlayerCompanion;
@@ -757,6 +854,9 @@ export interface PlayerState {
   winStreak: number;
   lossStreak: number;
   lastComebackBonus: ComebackBonusInfo | null;
+  pendingBankInterest?: number;
+  bankedPrincipal?: number;
+  lastBankPayout?: BankPayoutInfo | null;
   activeShop: ActiveShopState | null;
   activeGamble: ActiveGambleState | null;
   activeBlacksmith: ActiveBlacksmithState | null;
@@ -918,6 +1018,8 @@ export type ClientMessage =
   | { type: 'blacksmith:close' }
   | { type: 'shop:back_to_trip' }
   | { type: 'shop:buy_item'; itemId: string }
+  | { type: 'shop:reroll' }
+  | { type: 'shop:bank_skip' }
   | { type: 'shop:transmute_skills'; skills: TransmuteSkillInput[] }
   | { type: 'shop:close' }
   | { type: 'scrap:relic'; relicId: string }

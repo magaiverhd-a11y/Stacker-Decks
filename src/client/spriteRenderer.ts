@@ -1481,8 +1481,10 @@ export function drawHeroSprite(
   const idleToggle = Math.floor(timeSec * 2.4) % 2 === 0;
   const walkBob = walkPhase > 0 ? Math.abs(Math.sin(walkPhase * 9.5)) * 4 : 0;
   const casterHover =
-    classId === 'pyromancer' || classId === 'necromancer' ? Math.sin(timeSec * 3.2) * 4.5 + 3 : 0;
-  const victoryBounce = victory ? Math.abs(Math.sin(timeSec * 4.4)) * 5 : 0;
+    classId === 'pyromancer' || classId === 'necromancer' || classId === 'megumin'
+      ? Math.sin(timeSec * 3.2) * 4.5 + 3
+      : 0;
+  const victoryBounce = victory ? Math.abs(Math.sin(timeSec * 8.2)) * 11.5 : 0;
   const lungeShift = strikeWindow ? Math.max(0, sw) * 6 : 0;
 
   ctx.translate(Math.round(lungeShift), Math.round(-walkBob - casterHover - victoryBounce));
@@ -1531,7 +1533,7 @@ export function drawHeroSprite(
               ? SHADOWBLADE_IDLE_A
               : SHADOWBLADE_IDLE_B;
       sprite = compilePixelSprite(`hero_shadowblade_${frameTag}`, grid, SHADOWBLADE_PALETTE);
-    } else if (classId === 'pyromancer') {
+    } else if (classId === 'pyromancer' || classId === 'megumin') {
       const grid =
         frameTag === 'vic'
           ? PYROMANCER_VICTORY
@@ -1540,7 +1542,7 @@ export function drawHeroSprite(
             : frameTag === 'idA'
               ? PYROMANCER_IDLE_A
               : PYROMANCER_IDLE_B;
-      sprite = compilePixelSprite(`hero_pyromancer_${frameTag}`, grid, PYROMANCER_PALETTE);
+      sprite = compilePixelSprite(`hero_${classId}_${frameTag}`, grid, PYROMANCER_PALETTE);
     } else if (classId === 'necromancer') {
       const grid =
         frameTag === 'vic'
@@ -1565,6 +1567,43 @@ export function drawHeroSprite(
 
     const pixelSize = 3.4;
     drawCompiledPixelSprite(ctx, sprite, pixelSize, 0, 2);
+
+    // Classic-mode oversized crimson pointed wizard hat for Megumin
+    if (classId === 'megumin') {
+      drawPixelRect(ctx, -26, -94, 52, 7, '#7f1d1d');
+      drawPixelRect(ctx, -24, -93, 48, 4, '#b91c1c');
+      drawPixelRect(ctx, -22, -90, 44, 2, '#f59e0b');
+      drawPixelRect(ctx, -14, -106, 26, 12, '#991b1b');
+      drawPixelRect(ctx, -10, -114, 18, 9, '#b91c1c');
+      drawPixelRect(ctx, -16, -118, 14, 6, '#7f1d1d');
+      drawPixelRect(ctx, -11, -96, 22, 3, '#fbbf24');
+    }
+  }
+
+  // Expressive celebratory cheer rays + twinkling star crest when Hero cheers!
+  if (victory && koProgress === 0 && ghostAlpha === undefined) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const cheerPulse = 0.72 + Math.sin(timeSec * 12) * 0.28;
+    const crownY = -114 - Math.sin(timeSec * 8.2) * 3;
+    // Radiating cheer ticks above head
+    for (let i = -2; i <= 2; i++) {
+      const ang = -Math.PI / 2 + i * 0.42;
+      const r0 = 16;
+      const r1 = 26 + ((i + 2) % 2) * 5;
+      ctx.strokeStyle = i % 2 === 0 ? `rgba(254, 240, 138, ${0.95 * cheerPulse})` : `rgba(251, 191, 36, ${0.85 * cheerPulse})`;
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(ang) * r0, crownY + 18 + Math.sin(ang) * r0);
+      ctx.lineTo(Math.cos(ang) * r1, crownY + 18 + Math.sin(ang) * r1);
+      ctx.stroke();
+    }
+    // Twinkling pixel star above hero
+    drawPixelRect(ctx, -2, crownY - 6, 4, 12, '#fef08a');
+    drawPixelRect(ctx, -6, crownY - 2, 12, 4, '#fef08a');
+    drawPixelRect(ctx, -1, crownY - 1, 2, 2, '#ffffff');
+    ctx.restore();
   }
 
   // Class-specific dynamic pixel accents (orbiting ember motes / amethyst soul wisps)
@@ -1576,6 +1615,16 @@ export function drawHeroSprite(
       const my = Math.round(-54 + Math.sin(a) * 14);
       drawPixelRect(ctx, mx - 2, my - 2, 5, 5, '#ea580c');
       drawPixelRect(ctx, mx - 1, my - 1, 3, 3, '#fde047');
+    }
+    ctx.restore();
+  } else if (classId === 'megumin' && koProgress === 0) {
+    ctx.save();
+    for (let i = 0; i < 4; i++) {
+      const a = timeSec * 3.4 + (i * Math.PI * 2) / 4;
+      const mx = Math.round(Math.cos(a) * 38);
+      const my = Math.round(-56 + Math.sin(a) * 16);
+      drawPixelRect(ctx, mx - 2, my - 2, 5, 5, '#dc2626');
+      drawPixelRect(ctx, mx - 1, my - 1, 3, 3, '#fef08a');
     }
     ctx.restore();
   } else if (classId === 'necromancer' && koProgress === 0) {
@@ -1601,9 +1650,11 @@ export function drawHeroSprite(
           ? '#38bdf8'
           : classId === 'pyromancer'
             ? '#fb923c'
-            : classId === 'necromancer'
-              ? '#c084fc'
-              : '#6ee7b7';
+            : classId === 'megumin'
+              ? '#ef4444'
+              : classId === 'necromancer'
+                ? '#c084fc'
+                : '#6ee7b7';
     const coreColor = '#ffffff';
     for (let i = 0; i < 7; i++) {
       const ang = -1.1 + i * 0.32;

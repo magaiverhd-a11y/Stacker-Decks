@@ -407,6 +407,62 @@ function buildPixelAnimeHeroCanvas(classId: HeroClassId, frame: AnimeFrame): HTM
     p.rect(headX + 2, headY - 3, 5, 1, '#f87171');
     p.rect(headX + 4, headY + 1, 2, 3, '#b91c1c');
     p.rect(headX + 9, headY + 1, 2, 3, '#991b1b');
+  } else if (classId === 'megumin') {
+    // --- MEGUMIN (CRIMSON ARCH-WIZARD): Oversized crimson-and-gold pointed wizard hat, flowing scarlet cape, dark brown bob hair, glowing red eyes, tall wooden staff with blazing crimson orb ---
+    const hemWave = frame === 'id1' ? 1 : 0;
+    // Flowing dark crimson cape behind
+    p.rect(cx - 9, bodyY + 1, 6, 13 + hemWave, '#7f1d1d');
+    p.rect(cx - 10, bodyY + 5, 3, 9, '#450a0a');
+    // Asymmetric crimson-black mage boots
+    p.rect(cx - 4, feetY - 5, 3, 5, '#292524');
+    p.rect(cx + 1, feetY - 5, 3, 5, '#450a0a');
+    p.px(cx + 2, feetY - 4, '#f59e0b');
+    // Crimson tunic dress with gold trim & waist sash
+    p.rect(cx - 5, bodyY, 10, 12, '#b91c1c');
+    p.rect(cx - 4, bodyY + 1, 8, 9, '#dc2626');
+    p.rect(cx - 5, bodyY + 10, 10, 2, '#fbbf24');
+    p.rect(cx - 4, bodyY + 6, 8, 2, '#7f1d1d');
+    p.rect(cx - 5, bodyY - 1, 10, 2, '#991b1b');
+    p.px(cx, bodyY, '#fde047'); // gold cape clasp
+
+    // Tall wooden Arch-Wizard Staff with blazing Crimson Explosion Orb
+    const stX = isAtk ? cx + 10 : cx + 8;
+    p.rect(stX, headY, 2, 25, '#78350f');
+    p.px(stX, headY + 5, '#fbbf24');
+    p.rect(stX - 2, headY - 5, 6, 6, '#991b1b');
+    p.rect(stX - 1, headY - 4, 4, 4, '#ef4444');
+    p.rect(stX, headY - 3, 2, 2, '#fef08a');
+    p.px(stX, headY - 3, '#ffffff');
+
+    // Tiny crimson chanting spark orb in off-hand
+    const spX = isAtk ? cx + 14 : cx - 10;
+    const spY = isAtk ? bodyY : headY + 3 - bob;
+    p.rect(spX - 1, spY - 1, 3, 3, '#ef4444');
+    p.px(spX, spY, '#fef08a');
+
+    // Face with glowing crimson anime eyes
+    drawAnimeFace(p, headX, headY, {
+      skin: '#fed7aa',
+      skinShade: '#e59a66',
+      eyeColor: '#dc2626',
+      eyeGlow: '#fef08a',
+      blush: '#fca5a5',
+      blink,
+    });
+
+    // Dark brown bob hair framing face
+    p.rect(headX - 1, headY, 2, 7, '#451a03');
+    p.rect(headX + 9, headY, 2, 7, '#451a03');
+    p.rect(headX + 1, headY, 8, 2, '#5c2408');
+
+    // Oversized Iconic Pointed Crimson & Gold Wizard Hat
+    p.rect(headX - 6, headY - 2, 22, 3, '#7f1d1d');
+    p.rect(headX - 5, headY - 3, 20, 2, '#b91c1c');
+    p.rect(headX - 4, headY - 1, 18, 1, '#fbbf24'); // gold brim trim
+    p.rect(headX - 2, headY - 7, 14, 4, '#991b1b');
+    p.rect(headX, headY - 10, 10, 3, '#b91c1c');
+    p.rect(headX - 3, headY - 12, 8, 3, '#7f1d1d'); // bent hat tip
+    p.rect(headX - 1, headY - 4, 12, 1, '#f59e0b'); // gold hat band
   } else if (classId === 'warden') {
     // --- FOREST WARDEN: Forest green leaf hood, silver-auburn hair, bright emerald eyes, silver-leaf armor, glowing rune bow ---
     // Forest cloak & quiver behind
@@ -753,6 +809,62 @@ function buildDarkFantasyPixelHeroCanvas(
     p.rect(headX + 9, headY - 3, 4, 3, '#18181b');
     p.rect(headX + 2, headY - 3, 5, 1, '#52525b');
     p.rect(headX + 4, headY + 1, 2, 3, '#18181b');
+  } else if (classId === 'megumin') {
+    // --- DARK-FANTASY MEGUMIN (CRIMSON DEMON ARCH-WIZARD): Oversized shadow-crimson pointed hat, gold-embroidered scarlet mantle, glowing ruby eyes, charred explosion staff ---
+    const hemWave = frame === 'id1' ? 1 : 0;
+    // Tattered obsidian-scarlet cape
+    p.rect(cx - 10, bodyY + 1, 7, 14 + hemWave, '#450a0a');
+    p.rect(cx - 11, bodyY + 5, 3, 10, '#1c0606');
+    // Dark boots
+    p.rect(cx - 4, feetY - 5, 3, 5, '#18181b');
+    p.rect(cx + 1, feetY - 5, 3, 5, '#27272a');
+    // Deep crimson tunic with ornate gold filigree trim
+    p.rect(cx - 5, bodyY, 10, 12, '#7f1d1d');
+    p.rect(cx - 4, bodyY + 1, 8, 9, '#991b1b');
+    p.rect(cx - 5, bodyY + 10, 10, 2, '#f59e0b');
+    p.rect(cx - 4, bodyY + 6, 8, 2, '#450a0a');
+    p.rect(cx - 5, bodyY - 1, 10, 2, '#18181b');
+    p.px(cx, bodyY, '#fbbf24');
+
+    // Tall Obsidian-Wood Staff topped with incandescent Crimson Explosion Sphere
+    const stX = isAtk ? cx + 10 : cx + 8;
+    p.rect(stX, headY, 2, 25, '#451a03');
+    p.px(stX, headY + 5, '#f59e0b');
+    p.rect(stX - 2, headY - 5, 6, 6, '#7f1d1d');
+    p.rect(stX - 1, headY - 4, 4, 4, '#dc2626');
+    p.rect(stX, headY - 3, 2, 2, '#fde047');
+    p.px(stX, headY - 3, '#ffffff');
+
+    // Hovering Chomusuke silhouette spark beside shoulder
+    const catY = headY + 2 - bob;
+    p.rect(cx - 12, catY, 4, 4, '#18181b');
+    p.px(cx - 12, catY - 1, '#27272a');
+    p.px(cx - 9, catY - 1, '#27272a');
+    p.px(cx - 11, catY + 1, '#ef4444');
+    p.px(cx - 10, catY + 1, '#ef4444');
+
+    // Intense face with glowing crimson anime eyes
+    drawAnimeFace(p, headX, headY, {
+      skin: '#e7c4a8',
+      skinShade: '#b48263',
+      eyeColor: '#ef4444',
+      eyeGlow: '#fef08a',
+      blink,
+    });
+
+    // Dark chestnut bob hair
+    p.rect(headX - 1, headY, 2, 7, '#291005');
+    p.rect(headX + 9, headY, 2, 7, '#291005');
+    p.rect(headX + 1, headY, 8, 2, '#3b1708');
+
+    // Oversized Dramatic Pointed Crimson-and-Gold Wizard Hat
+    p.rect(headX - 6, headY - 2, 22, 3, '#450a0a');
+    p.rect(headX - 5, headY - 3, 20, 2, '#7f1d1d');
+    p.rect(headX - 4, headY - 1, 18, 1, '#f59e0b');
+    p.rect(headX - 2, headY - 7, 14, 4, '#7f1d1d');
+    p.rect(headX, headY - 10, 10, 3, '#991b1b');
+    p.rect(headX - 3, headY - 12, 8, 3, '#450a0a');
+    p.rect(headX - 1, headY - 4, 12, 1, '#fbbf24');
   } else if (classId === 'warden') {
     // --- HAUNTED-WOODS WARDEN: Raven-black & deep moss tattered cloak, bone-carved pauldron, dark hair, glowing emerald-gold eyes, blackened bow + spectral owl ---
     // Tattered dark hunter cloak & quiver

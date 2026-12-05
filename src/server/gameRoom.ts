@@ -8,6 +8,7 @@ import {
   canPlaceCardAtSlot,
   CLASS_STARTING_PATH,
   COMPANION_CATALOG,
+  computeBankInterest,
   computeBuildProfile,
   computeBuildTitle,
   computeGambleOdds,
@@ -353,8 +354,8 @@ export class GameRoom {
     const available = BOT_ROSTER.find((b) => !usedNames.has(b.name)) ?? {
       name: `Bot ${this.players.length + 1}`,
       preferredClass: (
-        ['vanguard', 'shadowblade', 'pyromancer', 'warden', 'necromancer'] as HeroClassId[]
-      )[this.players.length % 5],
+        ['vanguard', 'shadowblade', 'pyromancer', 'warden', 'necromancer', 'megumin'] as HeroClassId[]
+      )[this.players.length % 6],
       motto: 'Let your build speak on the arena floor.',
     };
 
@@ -448,6 +449,22 @@ export class GameRoom {
         const startStep: RoundStep =
           stageNum === 1 ? 'skill_1' : canUnlockAnySlot ? 'slot_unlock' : 'path';
         const totalSteps = ROUND_STEP_REMAINING[startStep];
+
+        // Pay out Royal Bank +20% interest from skipped shop in previous round
+        if ((p.pendingBankInterest ?? 0) > 0) {
+          const interest = p.pendingBankInterest ?? 0;
+          const principal = p.bankedPrincipal ?? 0;
+          p.gold += interest;
+          p.lastBankPayout = {
+            stage: stageNum,
+            principal,
+            interest,
+          };
+          p.pendingBankInterest = 0;
+          p.bankedPrincipal = 0;
+        } else if (p.lastBankPayout && p.lastBankPayout.stage < stageNum) {
+          p.lastBankPayout = null;
+        }
 
         p.openingDraftStep = 'done';
         p.roundStep = startStep;
@@ -840,57 +857,89 @@ export class GameRoom {
     playerId: string,
     relicId: string,
     useMaterials = true
-  ): string | null {
+  ): { outcome?: TurnActionOutcome; error?: string } {
     const err = this.validateRelicManager(playerId);
-    if (err) return err;
+    if (err) return { error: err };
     const player = this.players.find((p) => p.id === playerId)!;
     if (!player.activeBlacksmith) {
-      return 'Visit a Blacksmith card to temper & upgrade Relics.';
+      return { error: 'Visit a Blacksmith card to temper & upgrade Relics.' };
     }
 
     const loc = findRelicLocation(player, relicId);
-    if (!loc) return 'Relic not found.';
+    if (!loc) return { error: 'Relic not found.' };
 
     const relic = loc.list[loc.index];
+    let goldDelta = 0;
+    let materialsDelta = 0;
     if (useMaterials) {
       const matCost = getRelicUpgradeMaterialCost(relic);
       if (player.forgeMaterials < matCost) {
-        return `Not enough Forge Materials. Tempering ${relic.name} requires ${matCost} Materials.`;
+        return {
+          error: `Not enough Forge Materials. Tempering ${relic.name} requires ${matCost} Materials.`,
+        };
       }
       player.forgeMaterials -= matCost;
+      materialsDelta = -matCost;
     } else {
       const cost = getRelicUpgradeCost(relic);
       if (player.gold < cost) {
-        return `Not enough Gold. Upgrading ${relic.name} requires ${cost} Gold.`;
+        return { error: `Not enough Gold. Upgrading ${relic.name} requires ${cost} Gold.` };
       }
       player.gold -= cost;
+      goldDelta = -cost;
     }
 
-    loc.list[loc.index] = upgradeRelicStats(relic);
-    player.stageHistory.push(`Forge: ${loc.list[loc.index].name} +${loc.list[loc.index].upgradeLevel}`);
+    const upgraded = upgradeRelicStats(relic);
+    loc.list[loc.index] = upgraded;
+    player.stageHistory.push(`Forge: ${upgraded.name} +${upgraded.upgradeLevel}`);
     recomputePlayerStats(player);
+
+    const outcome: TurnActionOutcome = {
+      id: `forge-upg-${Date.now()}`,
+      pickNumber: player.stageHistory.length,
+      cardId: 'blacksmith-upgrade',
+      sceneKind: 'forge',
+      actionType: 'blacksmith_forge',
+      badgeLabel: useMaterials ? `TEMPERED +${upgraded.upgradeLevel}` : `UPGRADED +${upgraded.upgradeLevel}`,
+      title: `${upgraded.name} +${upgraded.upgradeLevel}`,
+      summary: `Reinforced on the anvil — now grants ${formatBonusLine(upgraded.bonus)}.`,
+      success: true,
+      expGained: 0,
+      goldDelta,
+      materialsDelta,
+      royaleHpDelta: 0,
+      leveledUp: false,
+      newLevel: player.level,
+      relicFound: upgraded,
+      relicEquipped: loc.isEquipped,
+    };
+    player.lastOutcome = outcome;
     this.touch();
     this.onStateChanged(this);
-    return null;
+    return { outcome };
   }
 
-  public mergeRelics(playerId: string, relicIdA: string, relicIdB: string): string | null {
+  public mergeRelics(
+    playerId: string,
+    relicIdA: string,
+    relicIdB: string
+  ): { outcome?: TurnActionOutcome; error?: string } {
     const err = this.validateRelicManager(playerId);
-    if (err) return err;
-    if (relicIdA === relicIdB) return 'Pick two different relics to merge.';
+    if (err) return { error: err };
+    if (relicIdA === relicIdB) return { error: 'Pick two different relics to merge.' };
     const player = this.players.find((p) => p.id === playerId)!;
     if (!player.activeBlacksmith) {
-      return 'Visit a Blacksmith card to merge Relics.';
+      return { error: 'Visit a Blacksmith card to merge Relics.' };
     }
 
     const locA = findRelicLocation(player, relicIdA);
     const locB = findRelicLocation(player, relicIdB);
-    if (!locA || !locB) return 'One or both relics could not be found.';
+    if (!locA || !locB) return { error: 'One or both relics could not be found.' };
 
     const itemA = locA.list[locA.index];
     const itemB = locB.list[locB.index];
     if (itemA.rarity !== itemB.rarity) {
-      return 'Merge requires two Relics of the same rarity (e.g., Common + Common → Rare).';
+      return { error: 'Merge requires two Relics of the same rarity (e.g., Common + Common → Rare).' };
     }
 
     const maxSlots = Math.max(1, player.unlockedRelicSlots);
@@ -904,7 +953,8 @@ export class GameRoom {
     player.relicBag = player.relicBag.filter((r) => r.id !== relicIdA && r.id !== relicIdB);
 
     const fused = mergeTwoRelics(itemA, itemB, this.stage);
-    if (shouldEquip && player.equippedRelics.length < maxSlots) {
+    const equippedNow = shouldEquip && player.equippedRelics.length < maxSlots;
+    if (equippedNow) {
       player.equippedRelics.push(fused);
     } else {
       player.relicBag.push(fused);
@@ -912,21 +962,45 @@ export class GameRoom {
 
     player.stageHistory.push(`Merged: ${fused.name} (${fused.rarity})`);
     recomputePlayerStats(player);
+
+    const outcome: TurnActionOutcome = {
+      id: `forge-merge-${Date.now()}`,
+      pickNumber: player.stageHistory.length,
+      cardId: 'blacksmith-merge',
+      sceneKind: 'forge',
+      actionType: 'blacksmith_forge',
+      badgeLabel: `FUSED · ${fused.rarity.toUpperCase()}`,
+      title: `Fused: ${fused.name}`,
+      summary: `Combined ${itemA.name} + ${itemB.name} into ${fused.rarity.toUpperCase()} ${fused.name} (${formatBonusLine(fused.bonus)}).`,
+      success: true,
+      expGained: 0,
+      goldDelta: 0,
+      materialsDelta: 0,
+      royaleHpDelta: 0,
+      leveledUp: false,
+      newLevel: player.level,
+      relicFound: fused,
+      relicEquipped: equippedNow,
+    };
+    player.lastOutcome = outcome;
     this.touch();
     this.onStateChanged(this);
-    return null;
+    return { outcome };
   }
 
-  public scrapRelic(playerId: string, relicId: string): string | null {
+  public scrapRelic(
+    playerId: string,
+    relicId: string
+  ): { outcome?: TurnActionOutcome; error?: string } {
     const err = this.validateRelicManager(playerId);
-    if (err) return err;
+    if (err) return { error: err };
     const player = this.players.find((p) => p.id === playerId)!;
     if (!player.activeBlacksmith) {
-      return 'Visit a Blacksmith card to scrap Relics for Materials.';
+      return { error: 'Visit a Blacksmith card to scrap Relics for Materials.' };
     }
 
     const loc = findRelicLocation(player, relicId);
-    if (!loc) return 'Relic not found.';
+    if (!loc) return { error: 'Relic not found.' };
 
     const [removed] = loc.list.splice(loc.index, 1);
     player.forgeMaterials += removed.scrapMaterials;
@@ -935,33 +1009,77 @@ export class GameRoom {
       `Scrapped ${removed.name} (+${removed.scrapMaterials} Mat · +${removed.scrapValue}g)`
     );
     recomputePlayerStats(player);
+
+    const outcome: TurnActionOutcome = {
+      id: `forge-scrap-${Date.now()}`,
+      pickNumber: player.stageHistory.length,
+      cardId: 'blacksmith-scrap',
+      sceneKind: 'forge',
+      actionType: 'blacksmith_forge',
+      badgeLabel: 'SMELTED',
+      title: `Scrapped ${removed.name}`,
+      summary: `Recovered +${removed.scrapMaterials} Forge Materials and +${removed.scrapValue} Gold.`,
+      success: true,
+      expGained: 0,
+      goldDelta: removed.scrapValue,
+      materialsDelta: removed.scrapMaterials,
+      royaleHpDelta: 0,
+      leveledUp: false,
+      newLevel: player.level,
+    };
+    player.lastOutcome = outcome;
     this.touch();
     this.onStateChanged(this);
-    return null;
+    return { outcome };
   }
 
-  public craftRelicFromMaterials(playerId: string): string | null {
+  public craftRelicFromMaterials(
+    playerId: string
+  ): { outcome?: TurnActionOutcome; error?: string } {
     const err = this.validateRelicManager(playerId);
-    if (err) return err;
+    if (err) return { error: err };
     const player = this.players.find((p) => p.id === playerId)!;
     if (!player.activeBlacksmith) {
-      return 'Visit a Blacksmith card to forge Relics from Materials.';
+      return { error: 'Visit a Blacksmith card to forge Relics from Materials.' };
     }
 
     const cost = player.activeBlacksmith.craftMaterialCost;
     if (player.forgeMaterials < cost) {
-      return `Need ${cost} Forge Materials to craft a Relic (you have ${player.forgeMaterials}).`;
+      return {
+        error: `Need ${cost} Forge Materials to craft a Relic (you have ${player.forgeMaterials}).`,
+      };
     }
 
     player.forgeMaterials -= cost;
     const minRarity: GearRarity = this.stage >= 3 ? 'epic' : 'rare';
     const crafted = generateRelicItem(this.stage, rollRarity(this.stage, minRarity));
-    grantRelicToPlayer(player, crafted);
+    const placement = grantRelicToPlayer(player, crafted);
     player.stageHistory.push(`Crafted: ${crafted.name} (${crafted.rarity})`);
     recomputePlayerStats(player);
+
+    const outcome: TurnActionOutcome = {
+      id: `forge-craft-${Date.now()}`,
+      pickNumber: player.stageHistory.length,
+      cardId: 'blacksmith-craft',
+      sceneKind: 'forge',
+      actionType: 'blacksmith_forge',
+      badgeLabel: `FORGED · ${crafted.rarity.toUpperCase()}`,
+      title: `Forged: ${crafted.name}`,
+      summary: `Smelted ${cost}M into ${crafted.rarity.toUpperCase()} ${crafted.name} (${formatBonusLine(crafted.bonus)})${placement.equipped ? ' — Equipped!' : ' — Added to Relic Bag!'}`,
+      success: true,
+      expGained: 0,
+      goldDelta: placement.autoScrappedGold,
+      materialsDelta: -cost,
+      royaleHpDelta: 0,
+      leveledUp: false,
+      newLevel: player.level,
+      relicFound: crafted,
+      relicEquipped: placement.equipped,
+    };
+    player.lastOutcome = outcome;
     this.touch();
     this.onStateChanged(this);
-    return null;
+    return { outcome };
   }
 
   public closeBlacksmith(playerId: string): string | null {
@@ -978,31 +1096,52 @@ export class GameRoom {
 
   // ---- Merchant Shop Card Actions (Only available while inside a Shop Card!) ----
 
-  public buyShopItem(playerId: string, itemId: string): string | null {
+  public buyShopItem(
+    playerId: string,
+    itemId: string
+  ): { outcome?: TurnActionOutcome; error?: string } {
     const err = this.validateRelicManager(playerId);
-    if (err) return err;
+    if (err) return { error: err };
     const player = this.players.find((p) => p.id === playerId)!;
-    if (!player.activeShop) return 'Visit a Marketplace Caravan first to buy items.';
+    if (!player.activeShop) return { error: 'Visit a Marketplace Caravan first to buy items.' };
 
     if (player.activeShop.items.some((i) => i.purchased)) {
-      return 'Only 1 item can be purchased per Merchant Bazaar visit.';
+      return { error: 'Only 1 item can be purchased per Merchant Bazaar visit.' };
     }
 
     const item = player.activeShop.items.find((i) => i.id === itemId);
-    if (!item) return 'That shop item is not available.';
-    if (item.purchased) return 'Already purchased this item.';
+    if (!item) return { error: 'That shop item is not available.' };
+    if (item.purchased) return { error: 'Already purchased this item.' };
     if (item.kind === 'crown_salve' && player.royaleHp >= player.maxRoyaleHp) {
-      return 'Your Crown Royale HP is already full.';
+      return { error: 'Your Crown Royale HP is already full.' };
     }
     if (player.gold < item.cost) {
-      return `Not enough Gold. ${item.title} costs ${item.cost} Gold.`;
+      return { error: `Not enough Gold. ${item.title} costs ${item.cost} Gold.` };
     }
 
+    const shopTitle = player.activeShop.title;
     player.gold -= item.cost;
     item.purchased = true;
 
+    let badgeLabel = 'PURCHASED';
+    let title = `Purchased: ${item.title}`;
+    let summary = item.description;
+    let sceneKind: TurnActionOutcome['sceneKind'] = 'treasure';
+    let materialsDelta = 0;
+    let royaleHpDelta = 0;
+    let relicFound: RelicItem | undefined;
+    let relicEquipped = false;
+    let companionRecruited: PlayerCompanion | undefined;
+
     if (item.kind === 'relic' && item.relic) {
-      grantRelicToPlayer(player, item.relic);
+      const placement = grantRelicToPlayer(player, item.relic);
+      relicFound = item.relic;
+      relicEquipped = placement.equipped;
+      badgeLabel = `${item.relic.rarity.toUpperCase()} RELIC ACQUIRED`;
+      title = item.relic.name;
+      summary = placement.equipped
+        ? `Bought from ${shopTitle} and equipped directly into your Relic slot!`
+        : `Bought from ${shopTitle} and stored in your Relic Bag.`;
       player.stageHistory.push(`Shop: ${item.relic.name}`);
     } else if (item.kind === 'active_card' && item.turnCardId) {
       const res = draftTurnCardIntoLibrary(
@@ -1015,33 +1154,174 @@ export class GameRoom {
       player.turnSlots = res.nextSlots;
       const def = TURN_CARD_CATALOG[item.turnCardId];
       player.pathCardCounts[def.path] = (player.pathCardCounts[def.path] ?? 0) + 2;
+      sceneKind = 'book';
+      badgeLabel = res.newStacks > 1 ? `SKILL STACKED ×${res.newStacks}` : 'ACTIVE SKILL LEARNED';
+      title = `${def.name} (×${res.newStacks})`;
+      summary = `${def.descriptionByStacks(res.newStacks)} · +2 ${def.path} Path synergy.`;
       player.stageHistory.push(`Academy: ${def.name} ×${res.newStacks}`);
     } else if (item.kind === 'passive_skill' && item.passiveSkillId) {
       const def = SKILL_CATALOG[item.passiveSkillId];
       const res = grantPassiveToPlayer(player, item.passiveSkillId, 2);
+      sceneKind = 'book';
+      badgeLabel = `PASSIVE RANK R${res.newRank}`;
+      title = `${def.name} (R${res.newRank})`;
+      summary = `${def.statSummary} · Added to your Passive deck.`;
       player.stageHistory.push(`Academy: ${def.name} R${res.newRank}`);
     } else if (item.kind === 'companion_pack' && item.companionId) {
       const res = grantCompanionToPlayer(player, item.companionId, 1);
       const def = COMPANION_CATALOG[item.companionId];
+      companionRecruited = res.companion;
+      sceneKind = 'recruit';
+      badgeLabel = res.upgraded ? `ALLY RANK R${res.companion.rank}` : 'COMPANION RECRUITED';
+      title = `${def.name} (R${res.companion.rank})`;
+      summary = res.upgraded
+        ? `Empowered ${def.name} to Rank ${res.companion.rank}!`
+        : `${def.name} joined your warband! Equip them in Preparation.`;
       player.stageHistory.push(`Shop: ${def.name} R${res.companion.rank}`);
     } else if (item.kind === 'forge_pack' && item.materialsGain) {
       player.forgeMaterials += item.materialsGain;
+      materialsDelta = item.materialsGain;
+      sceneKind = 'forge';
+      badgeLabel = 'FORGE SUPPLIES';
+      title = `+${item.materialsGain} Forge Materials`;
+      summary = `Stockpiled ${item.materialsGain} Forge Materials for crafting and tempering Relics.`;
       player.stageHistory.push(`Shop: +${item.materialsGain} Forge Materials`);
     } else if (item.kind === 'war_tonic' && item.statBonus) {
       addBonus(player.bonusStats, item.statBonus);
+      sceneKind = 'training';
+      badgeLabel = 'PERMANENT TONIC';
+      title = item.title;
+      summary = `Drank ${item.title} — permanently gained ${formatBonusLine(item.statBonus)}.`;
       player.stageHistory.push(`Shop: ${item.title}`);
     } else if (item.kind === 'crown_salve' && item.crownHpGain) {
+      const before = player.royaleHp;
       player.royaleHp = Math.min(player.maxRoyaleHp, player.royaleHp + item.crownHpGain);
+      royaleHpDelta = player.royaleHp - before;
+      badgeLabel = 'VITALITY RESTORED';
+      title = `+${royaleHpDelta} Crown HP`;
+      summary = `Restored Crown Royale vitality to ${player.royaleHp}/${player.maxRoyaleHp} HP.`;
       player.stageHistory.push(`Shop: +${item.crownHpGain} Crown HP`);
     }
 
-    // Only 1 item per visit — close shop and move straight to Preparation
+    const outcome: TurnActionOutcome = {
+      id: `shop-buy-${Date.now()}`,
+      pickNumber: player.stageHistory.length,
+      cardId: item.id,
+      sceneKind,
+      actionType: 'merchant_shop',
+      badgeLabel,
+      title,
+      summary,
+      success: true,
+      expGained: 0,
+      goldDelta: -item.cost,
+      materialsDelta,
+      royaleHpDelta,
+      leveledUp: false,
+      newLevel: player.level,
+      relicFound,
+      relicEquipped,
+      companionRecruited,
+    };
+    player.lastOutcome = outcome;
+
+    // Only 1 item per visit — close shop and advance roundStep; client holds Preparation behind Shop Result Showcase!
     player.activeShop = null;
     recomputePlayerStats(player);
     this.advanceRoundStep(player, 'prepare');
     this.touch();
     this.onStateChanged(this);
+    return { outcome };
+  }
+
+  public rerollShop(playerId: string): string | null {
+    const err = this.validateRelicManager(playerId);
+    if (err) return err;
+    const player = this.players.find((p) => p.id === playerId)!;
+    const shop = player.activeShop;
+    if (!shop) return 'Open a shop before rerolling.';
+    if (shop.items.some((i) => i.purchased)) {
+      return 'Already purchased an item this visit.';
+    }
+    const cost = shop.rerollCost ?? 10;
+    if (player.gold < cost) {
+      return `Need ${cost}g to reroll offers (you have ${player.gold}g).`;
+    }
+
+    player.gold -= cost;
+    const nextRerollCount = (shop.rerollCount ?? 0) + 1;
+    const excludeTitles = shop.items.map((it) => it.title);
+
+    player.activeShop =
+      shop.variant === 'academy'
+        ? generateAcademyInventory({
+            stage: this.stage,
+            classId: player.classId,
+            unlockedPaths: player.unlockedPaths,
+            ownedTurnCards: player.ownedTurnCards,
+            ownedPassives: player.ownedPassives,
+            rerollCount: nextRerollCount,
+            excludeTitles,
+          })
+        : generateShopInventory(this.stage, {
+            rerollCount: nextRerollCount,
+            excludeTitles,
+            includeCrownSalve: player.royaleHp < player.maxRoyaleHp,
+          });
+
+    this.touch();
+    this.onStateChanged(this);
     return null;
+  }
+
+  public bankAndSkipShop(
+    playerId: string
+  ): { outcome?: TurnActionOutcome; error?: string } {
+    const err = this.validateRelicManager(playerId);
+    if (err) return { error: err };
+    const player = this.players.find((p) => p.id === playerId)!;
+    if (!player.activeShop) return { error: 'No active shop to skip.' };
+
+    const principal = Math.max(0, player.gold);
+    const interest = computeBankInterest(principal);
+    if (interest > 0) {
+      player.pendingBankInterest = (player.pendingBankInterest ?? 0) + interest;
+      player.bankedPrincipal = principal;
+      player.stageHistory.push(`Banked ${principal}g (+${interest}g next round)`);
+    } else {
+      player.stageHistory.push('Skipped Shop');
+    }
+
+    const outcome: TurnActionOutcome = {
+      id: `shop-bank-${Date.now()}`,
+      pickNumber: player.stageHistory.length,
+      cardId: 'shop-bank-skip',
+      sceneKind: 'treasure',
+      actionType: 'merchant_shop',
+      badgeLabel: interest > 0 ? 'ROYAL BANK · +20% INTEREST' : 'SHOP SKIPPED',
+      title:
+        interest > 0
+          ? `Invested ${principal}g → +${interest}g Next Round`
+          : 'Skipped Shop',
+      summary:
+        interest > 0
+          ? `Your ${principal}g treasury is invested in the Royal Bank. Collect +${interest}g (+20% interest) at the start of Round ${this.stage + 1}!`
+          : 'Left the shop without buying. Hold Gold when skipping to earn +20% Royal Bank interest next round.',
+      success: true,
+      expGained: 0,
+      goldDelta: 0,
+      materialsDelta: 0,
+      royaleHpDelta: 0,
+      leveledUp: false,
+      newLevel: player.level,
+    };
+
+    player.lastOutcome = outcome;
+    player.activeShop = null;
+    this.advanceRoundStep(player, 'prepare');
+    this.touch();
+    this.onStateChanged(this);
+    return { outcome };
   }
 
   public backToShopTrip(playerId: string): string | null {
@@ -1275,6 +1555,7 @@ export class GameRoom {
       cardId: 'shop-transmute',
       sceneKind: 'book',
       actionType: inCrucible ? 'scrap_station' : 'merchant_shop',
+      badgeLabel: 'TRANSMUTED',
       title: `Transmuted: ${rewardName}`,
       summary: `Sacrificed ${sacrificedNames.join(', ')} → forged ${rewardName}. ${rewardDetail}`,
       success: true,
@@ -1302,50 +1583,88 @@ export class GameRoom {
 
   // ---- Go Scrapping Station Actions (Salvage Yard / Alchemist's Crucible / Pawn Broker) ----
 
-  public scrapStationRelic(playerId: string, relicId: string): string | null {
+  public scrapStationRelic(
+    playerId: string,
+    relicId: string
+  ): { outcome?: TurnActionOutcome; error?: string } {
     const err = this.validateRelicManager(playerId);
-    if (err) return err;
+    if (err) return { error: err };
     const player = this.players.find((p) => p.id === playerId)!;
-    if (!player.activeScrap) return 'Visit a Scrapping destination first.';
+    if (!player.activeScrap) return { error: 'Visit a Scrapping destination first.' };
     if (player.activeScrap.mode === 'alchemist_crucible') {
-      return "The Alchemist's Crucible works with unplaced Skills, not Relics.";
+      return { error: "The Alchemist's Crucible works with unplaced Skills, not Relics." };
     }
 
     const loc = findRelicLocation(player, relicId);
-    if (!loc) return 'Relic not found.';
+    if (!loc) return { error: 'Relic not found.' };
 
     const [removed] = loc.list.splice(loc.index, 1);
+    let matGain = 0;
+    let goldGain = 0;
+    let badgeLabel = 'SALVAGED';
+    let title = '';
+    let summary = '';
     if (player.activeScrap.mode === 'salvage_yard') {
-      const matGain = Math.max(1, Math.ceil(removed.scrapMaterials * 1.5));
-      const goldGain = Math.max(8, Math.round(removed.scrapValue * 1.5));
+      matGain = Math.max(1, Math.ceil(removed.scrapMaterials * 1.5));
+      goldGain = Math.max(8, Math.round(removed.scrapValue * 1.5));
       player.forgeMaterials += matGain;
       player.gold += goldGain;
       player.stageHistory.push(`Salvage: ${removed.name} (+${matGain}M · +${goldGain}g)`);
+      badgeLabel = 'SMELTED (+50%)';
+      title = `Smelted ${removed.name}`;
+      summary = `Extracted +${matGain} Forge Materials and +${goldGain} Gold at the Salvage Yard.`;
     } else {
-      const goldGain = Math.max(15, Math.round(removed.scrapValue * 2.2));
+      goldGain = Math.max(15, Math.round(removed.scrapValue * 2.2));
       player.gold += goldGain;
       player.stageHistory.push(`Pawned: ${removed.name} (+${goldGain}g)`);
+      badgeLabel = 'PAWNED (2.2×)';
+      title = `Sold ${removed.name}`;
+      summary = `Cashed in ${removed.name} at the Pawn Broker for +${goldGain} Gold.`;
     }
     player.activeScrap.actionsTaken += 1;
     recomputePlayerStats(player);
+
+    const outcome: TurnActionOutcome = {
+      id: `scrap-relic-${Date.now()}`,
+      pickNumber: player.stageHistory.length,
+      cardId: 'scrap-relic',
+      sceneKind: 'forge',
+      actionType: 'scrap_station',
+      badgeLabel,
+      title,
+      summary,
+      success: true,
+      expGained: 0,
+      goldDelta: goldGain,
+      materialsDelta: matGain,
+      royaleHpDelta: 0,
+      leveledUp: false,
+      newLevel: player.level,
+    };
+    player.lastOutcome = outcome;
     this.touch();
     this.onStateChanged(this);
-    return null;
+    return { outcome };
   }
 
-  public scrapStationMaterials(playerId: string, rawAmount: number): string | null {
+  public scrapStationMaterials(
+    playerId: string,
+    rawAmount: number
+  ): { outcome?: TurnActionOutcome; error?: string } {
     const err = this.validateRelicManager(playerId);
-    if (err) return err;
+    if (err) return { error: err };
     const player = this.players.find((p) => p.id === playerId)!;
-    if (!player.activeScrap) return 'Visit a Scrapping destination first.';
+    if (!player.activeScrap) return { error: 'Visit a Scrapping destination first.' };
     if (player.activeScrap.mode === 'alchemist_crucible') {
-      return 'Sell Forge Materials at the Salvage Yard or Pawn Broker.';
+      return { error: 'Sell Forge Materials at the Salvage Yard or Pawn Broker.' };
     }
 
     const amount = Math.round(rawAmount);
-    if (!Number.isFinite(amount) || amount < 1) return 'Choose at least 1 Forge Material to sell.';
+    if (!Number.isFinite(amount) || amount < 1) {
+      return { error: 'Choose at least 1 Forge Material to sell.' };
+    }
     if (player.forgeMaterials < amount) {
-      return `You only have ${player.forgeMaterials} Forge Materials.`;
+      return { error: `You only have ${player.forgeMaterials} Forge Materials.` };
     }
 
     const goldPerMat = player.activeScrap.mode === 'pawn_broker' ? 18 : 16;
@@ -1354,30 +1673,52 @@ export class GameRoom {
     player.gold += goldGain;
     player.activeScrap.actionsTaken += 1;
     player.stageHistory.push(`Sold ${amount}M → +${goldGain}g`);
+
+    const outcome: TurnActionOutcome = {
+      id: `scrap-mats-${Date.now()}`,
+      pickNumber: player.stageHistory.length,
+      cardId: 'scrap-materials',
+      sceneKind: 'treasure',
+      actionType: 'scrap_station',
+      badgeLabel: 'MATERIALS SOLD',
+      title: `Sold ${amount} Materials`,
+      summary: `Converted ${amount} Forge Materials into +${goldGain} Gold (${goldPerMat}g each).`,
+      success: true,
+      expGained: 0,
+      goldDelta: goldGain,
+      materialsDelta: -amount,
+      royaleHpDelta: 0,
+      leveledUp: false,
+      newLevel: player.level,
+    };
+    player.lastOutcome = outcome;
     this.touch();
     this.onStateChanged(this);
-    return null;
+    return { outcome };
   }
 
-  public scrapStationSkill(playerId: string, item: TransmuteSkillInput): string | null {
+  public scrapStationSkill(
+    playerId: string,
+    item: TransmuteSkillInput
+  ): { outcome?: TurnActionOutcome; error?: string } {
     const err = this.validateRelicManager(playerId);
-    if (err) return err;
+    if (err) return { error: err };
     const player = this.players.find((p) => p.id === playerId)!;
-    if (!player.activeScrap) return 'Visit a Scrapping destination first.';
+    if (!player.activeScrap) return { error: 'Visit a Scrapping destination first.' };
     if (player.activeScrap.mode === 'salvage_yard') {
-      return "Disenchant Skills at the Alchemist's Crucible or sell them at the Pawn Broker.";
+      return { error: "Disenchant Skills at the Alchemist's Crucible or sell them at the Pawn Broker." };
     }
-    if (!item || typeof item.id !== 'string') return 'Invalid skill selection.';
+    if (!item || typeof item.id !== 'string') return { error: 'Invalid skill selection.' };
 
     let skillName = '';
     if (item.kind === 'active') {
       const cardId = item.id as TurnCardId;
       if (cardId === 'wait_focus' || !TURN_CARD_CATALOG[cardId]) {
-        return 'Basic Wait & Focus cannot be scrapped.';
+        return { error: 'Basic Wait & Focus cannot be scrapped.' };
       }
       const ownedCount = player.ownedTurnCards[cardId] ?? 0;
       if (ownedCount <= 0 || player.turnSlots.some((s) => s?.cardId === cardId)) {
-        return `${TURN_CARD_CATALOG[cardId].name} must be unplaced in your deck.`;
+        return { error: `${TURN_CARD_CATALOG[cardId].name} must be unplaced in your deck.` };
       }
       skillName = TURN_CARD_CATALOG[cardId].name;
       const nextCount = ownedCount - 1;
@@ -1385,10 +1726,10 @@ export class GameRoom {
       else player.ownedTurnCards[cardId] = nextCount;
     } else if (item.kind === 'passive') {
       const skillId = item.id as SkillId;
-      if (!SKILL_CATALOG[skillId]) return 'Unknown passive skill.';
+      if (!SKILL_CATALOG[skillId]) return { error: 'Unknown passive skill.' };
       const ownedRank = player.ownedPassives[skillId] ?? 0;
       if (ownedRank <= 0 || player.equippedPassives.includes(skillId)) {
-        return `${SKILL_CATALOG[skillId].name} must be unplaced in your deck.`;
+        return { error: `${SKILL_CATALOG[skillId].name} must be unplaced in your deck.` };
       }
       skillName = SKILL_CATALOG[skillId].name;
       const nextRank = ownedRank - 1;
@@ -1402,58 +1743,109 @@ export class GameRoom {
       }
     } else if (item.kind === 'prep') {
       const prepId = item.id as PrepSkillId;
-      if (!PREP_SKILL_CATALOG[prepId]) return 'Unknown preparation skill.';
+      if (!PREP_SKILL_CATALOG[prepId]) return { error: 'Unknown preparation skill.' };
       if (!player.ownedPrepSkills.includes(prepId) || player.prepSkillId === prepId) {
-        return `${PREP_SKILL_CATALOG[prepId].name} must be unplaced in your deck.`;
+        return { error: `${PREP_SKILL_CATALOG[prepId].name} must be unplaced in your deck.` };
       }
       skillName = PREP_SKILL_CATALOG[prepId].name;
       player.ownedPrepSkills = player.ownedPrepSkills.filter((id) => id !== prepId);
     } else if (item.kind === 'ultimate') {
       const ultId = item.id as UltimateChoiceId;
-      if (!ULTIMATE_CHOICE_CATALOG[ultId]) return 'Unknown ultimate skill.';
+      if (!ULTIMATE_CHOICE_CATALOG[ultId]) return { error: 'Unknown ultimate skill.' };
       if (!player.ownedUltimates.includes(ultId) || player.ultimateId === ultId) {
-        return `${ULTIMATE_CHOICE_CATALOG[ultId].name} must be unplaced in your deck.`;
+        return { error: `${ULTIMATE_CHOICE_CATALOG[ultId].name} must be unplaced in your deck.` };
       }
       skillName = ULTIMATE_CHOICE_CATALOG[ultId].name;
       player.ownedUltimates = player.ownedUltimates.filter((id) => id !== ultId);
     } else {
-      return 'Unsupported skill type.';
+      return { error: 'Unsupported skill type.' };
     }
 
+    let goldGain = 0;
+    let matGain = 0;
+    let badgeLabel = 'DISENCHANTED';
     if (player.activeScrap.mode === 'alchemist_crucible') {
-      player.gold += 25;
-      player.forgeMaterials += 2;
+      goldGain = 25;
+      matGain = 2;
+      player.gold += goldGain;
+      player.forgeMaterials += matGain;
       player.stageHistory.push(`Disenchanted ${skillName} (+25g · +2M)`);
+      badgeLabel = 'DISENCHANTED';
     } else {
-      player.gold += 40;
+      goldGain = 40;
+      player.gold += goldGain;
       player.stageHistory.push(`Sold ${skillName} (+40g)`);
+      badgeLabel = 'SKILL SOLD';
     }
 
     player.activeScrap.actionsTaken += 1;
     recomputePlayerStats(player);
+
+    const outcome: TurnActionOutcome = {
+      id: `scrap-skill-${Date.now()}`,
+      pickNumber: player.stageHistory.length,
+      cardId: 'scrap-skill',
+      sceneKind: 'book',
+      actionType: 'scrap_station',
+      badgeLabel,
+      title: `${badgeLabel === 'DISENCHANTED' ? 'Disenchanted' : 'Sold'} ${skillName}`,
+      summary:
+        matGain > 0
+          ? `Distilled ${skillName} into +${goldGain} Gold and +${matGain} Forge Materials.`
+          : `Pawned ${skillName} for +${goldGain} Gold.`,
+      success: true,
+      expGained: 0,
+      goldDelta: goldGain,
+      materialsDelta: matGain,
+      royaleHpDelta: 0,
+      leveledUp: false,
+      newLevel: player.level,
+    };
+    player.lastOutcome = outcome;
     this.touch();
     this.onStateChanged(this);
-    return null;
+    return { outcome };
   }
 
-  public scrapStationPawnHp(playerId: string): string | null {
+  public scrapStationPawnHp(
+    playerId: string
+  ): { outcome?: TurnActionOutcome; error?: string } {
     const err = this.validateRelicManager(playerId);
-    if (err) return err;
+    if (err) return { error: err };
     const player = this.players.find((p) => p.id === playerId)!;
     if (!player.activeScrap || player.activeScrap.mode !== 'pawn_broker') {
-      return 'Blood Pawn is only available at the Pawn Broker.';
+      return { error: 'Blood Pawn is only available at the Pawn Broker.' };
     }
     if (player.royaleHp <= 15) {
-      return 'Your Crown HP is too low to pawn vitality (need more than 15 HP).';
+      return { error: 'Your Crown HP is too low to pawn vitality (need more than 15 HP).' };
     }
 
     player.royaleHp -= 10;
     player.gold += 75;
     player.activeScrap.actionsTaken += 1;
     player.stageHistory.push('Pawned -10 Crown HP → +75g');
+
+    const outcome: TurnActionOutcome = {
+      id: `scrap-hp-${Date.now()}`,
+      pickNumber: player.stageHistory.length,
+      cardId: 'scrap-pawn-hp',
+      sceneKind: 'treasure',
+      actionType: 'scrap_station',
+      badgeLabel: 'BLOOD PAWN',
+      title: 'Blood Pact Sealed',
+      summary: `Traded 10 Crown HP for +75 Gold (${player.royaleHp}/${player.maxRoyaleHp} HP remaining).`,
+      success: true,
+      expGained: 0,
+      goldDelta: 75,
+      materialsDelta: 0,
+      royaleHpDelta: -10,
+      leveledUp: false,
+      newLevel: player.level,
+    };
+    player.lastOutcome = outcome;
     this.touch();
     this.onStateChanged(this);
-    return null;
+    return { outcome };
   }
 
   public closeScrapStation(playerId: string): string | null {
@@ -1558,6 +1950,13 @@ export class GameRoom {
       cardId: 'gamble',
       sceneKind: 'gamble',
       actionType: 'gamble_shrine',
+      badgeLabel: foundNothing
+        ? 'ALTAR BUST'
+        : companionRecruited
+          ? 'FAMILIAR SUMMONED'
+          : relicFound
+            ? `${relicFound.rarity.toUpperCase()} WIN`
+            : 'ALTAR PRIZE',
       title,
       summary,
       success,
@@ -1603,6 +2002,8 @@ export class GameRoom {
     let success = true;
     let foundNothing = false;
     let goldDelta = 0;
+    let materialsDelta = 0;
+    let badgeLabel = 'ASCENDED';
     let title = '';
     let summary = '';
     let relicFound: RelicItem | undefined;
@@ -1618,6 +2019,7 @@ export class GameRoom {
       upgraded = upgradeRelicStats(upgradeRelicStats(upgraded));
       loc.list[loc.index] = upgraded;
       relicFound = upgraded;
+      badgeLabel = 'ROULETTE JACKPOT';
       title = `JACKPOT! ${upgraded.name} +${upgraded.upgradeLevel}`;
       summary = `Relic Roulette hit JACKPOT — evolved ${target.name} into ${upgraded.rarity.toUpperCase()} ${upgraded.name} +${upgraded.upgradeLevel}!`;
     } else if (roll < 60) {
@@ -1638,6 +2040,7 @@ export class GameRoom {
       }
       loc.list[loc.index] = ascended;
       relicFound = ascended;
+      badgeLabel = 'ASCENDED +1 TIER';
       title = `Ascended: ${ascended.name}`;
       summary = `Relic Roulette evolved ${target.name} → ${ascended.rarity.toUpperCase()} ${ascended.name} (${formatBonusLine(ascended.bonus)})!`;
     } else if (roll < 80) {
@@ -1647,16 +2050,19 @@ export class GameRoom {
       goldDelta = 25;
       player.gold += goldDelta;
       relicFound = reforged;
+      badgeLabel = 'REFORGED +25g';
       title = `Reforged: ${reforged.name}`;
       summary = `Relic Roulette transmuted ${target.name} into ${reforged.name} (${reforged.rarity}) + 25g!`;
     } else {
       // 20% SHATTER: Breaks into +3 Materials & +20g
       loc.list.splice(loc.index, 1);
-      player.forgeMaterials += 3;
+      materialsDelta = 3;
+      player.forgeMaterials += materialsDelta;
       goldDelta = 20;
       player.gold += goldDelta;
       success = false;
       foundNothing = true;
+      badgeLabel = 'SHATTERED';
       title = `Shattered: ${target.name}`;
       summary = `Relic Roulette shattered ${target.name} — salvaged +3 Forge Materials & +20g.`;
     }
@@ -1671,12 +2077,14 @@ export class GameRoom {
       cardId: 'relic_roulette',
       sceneKind: 'gamble',
       actionType: 'gamble_shrine',
+      badgeLabel,
       title,
       summary,
       success,
       foundNothing,
       expGained: 0,
       goldDelta,
+      materialsDelta,
       royaleHpDelta: 0,
       leveledUp: false,
       newLevel: player.level,
@@ -1711,7 +2119,9 @@ export class GameRoom {
     let success = true;
     let foundNothing = false;
     let goldDelta = 0;
+    let materialsDelta = 0;
     let royaleHpDelta = 0;
+    let badgeLabel = 'DICE WIN';
     let title = '';
     let summary = '';
     let relicFound: RelicItem | undefined;
@@ -1730,6 +2140,7 @@ export class GameRoom {
       if (total >= 11) {
         const wonMats = wager * 2;
         player.forgeMaterials += wonMats;
+        materialsDelta = wager; // net +wager
         goldDelta = 40;
         player.gold += goldDelta;
         const rarity: GearRarity = wager >= 6 ? 'legendary' : 'epic';
@@ -1737,25 +2148,32 @@ export class GameRoom {
         const placement = grantRelicToPlayer(player, relic);
         relicFound = relic;
         relicEquipped = placement.equipped;
+        badgeLabel = 'DICE JACKPOT';
         title = `Dice Jackpot ${diceText}!`;
-        summary = `Bet ${wager}M and rolled ${diceText}! Won ${wonMats}M, +40g, and ${rarity.toUpperCase()} ${relic.name}!`;
+        summary = `Bet ${wager}M and rolled ${diceText}! Won ${wonMats}M (+${wager}M net), +40g, and ${rarity.toUpperCase()} ${relic.name}!`;
       } else if (total >= 8) {
         const wonMats = wager * 2;
         player.forgeMaterials += wonMats;
+        materialsDelta = wager;
         goldDelta = 25;
         player.gold += goldDelta;
+        badgeLabel = 'DICE WIN';
         title = `Dice Win ${diceText}!`;
-        summary = `Bet ${wager}M and rolled ${diceText}! Doubled to ${wonMats}M + 25g!`;
+        summary = `Bet ${wager}M and rolled ${diceText}! Doubled to ${wonMats}M (+${wager}M net) + 25g!`;
       } else if (total >= 6) {
         player.forgeMaterials += wager;
+        materialsDelta = 0;
         goldDelta = 20;
         player.gold += goldDelta;
+        badgeLabel = 'LUCKY PUSH';
         title = `Lucky Push ${diceText}`;
         summary = `Bet ${wager}M and rolled ${diceText}! Kept your ${wager}M + won +20g.`;
       } else {
+        materialsDelta = -wager;
         success = false;
         foundNothing = true;
-        title = `Cursed Snake Roll ${diceText}`;
+        badgeLabel = 'CURSED ROLL';
+        title = `Cursed Roll ${diceText}`;
         summary = `Bet ${wager}M and rolled ${diceText} — the pit swallowed your ${wager} Forge Materials!`;
       }
     } else {
@@ -1769,23 +2187,28 @@ export class GameRoom {
       if (total >= 10) {
         goldDelta = 110;
         player.gold += goldDelta;
-        player.forgeMaterials += 6;
+        materialsDelta = 6;
+        player.forgeMaterials += materialsDelta;
         const rarity: GearRarity = total === 12 ? 'legendary' : 'epic';
         const relic = generateRelicItem(this.stage, rarity);
         const placement = grantRelicToPlayer(player, relic);
         relicFound = relic;
         relicEquipped = placement.equipped;
+        badgeLabel = 'BLOOD JACKPOT';
         title = `Blood Jackpot ${diceText}!`;
         summary = `Wagered 10 Crown HP and rolled ${diceText}! Claimed +110g, +6M, and ${rarity.toUpperCase()} ${relic.name}!`;
       } else if (total >= 6) {
         goldDelta = 75;
         player.gold += goldDelta;
-        player.forgeMaterials += 4;
+        materialsDelta = 4;
+        player.forgeMaterials += materialsDelta;
+        badgeLabel = 'BLOOD PACT PAID';
         title = `Blood Pact Paid ${diceText}`;
         summary = `Wagered 10 Crown HP and rolled ${diceText}! Won +75g & +4 Forge Materials!`;
       } else {
         success = false;
         foundNothing = true;
+        badgeLabel = 'BLOOD CURSE';
         title = `Blood Curse ${diceText}`;
         summary = `Wagered 10 Crown HP and rolled ${diceText} — the dice laughed and took your blood for nothing!`;
       }
@@ -1801,12 +2224,15 @@ export class GameRoom {
       cardId: 'cursed_dice_pit',
       sceneKind: 'gamble',
       actionType: 'gamble_shrine',
+      badgeLabel,
+      diceRoll: [d1, d2],
       title,
       summary,
       success,
       foundNothing,
       expGained: 0,
       goldDelta,
+      materialsDelta,
       royaleHpDelta,
       leveledUp: false,
       newLevel: player.level,
@@ -2015,7 +2441,9 @@ export class GameRoom {
             ownedTurnCards: player.ownedTurnCards,
             ownedPassives: player.ownedPassives,
           })
-        : generateShopInventory(this.stage);
+        : generateShopInventory(this.stage, {
+            includeCrownSalve: player.royaleHp < player.maxRoyaleHp,
+          });
       if (player.isBot) {
         for (const item of inv.items) {
           if (player.gold >= item.cost) {
@@ -2315,7 +2743,7 @@ export class GameRoom {
         maxMana: MAX_MANA,
         atk: m.atk,
         def: m.def,
-        spd: Math.max(1, Math.round(m.spd)),
+        spd: 1,
         crit: m.crit,
         lifesteal: 0,
         ultRegen: 0,
@@ -3145,6 +3573,9 @@ export function createPlayerState(
     winStreak: 0,
     lossStreak: 0,
     lastComebackBonus: null,
+    pendingBankInterest: 0,
+    bankedPrincipal: 0,
+    lastBankPayout: null,
     activeShop: null,
     activeGamble: null,
     activeBlacksmith: null,
@@ -3212,6 +3643,9 @@ function resetPlayerForNewMatch(player: PlayerState): void {
   player.winStreak = 0;
   player.lossStreak = 0;
   player.lastComebackBonus = null;
+  player.pendingBankInterest = 0;
+  player.bankedPrincipal = 0;
+  player.lastBankPayout = null;
   player.activeShop = null;
   player.activeGamble = null;
   player.activeBlacksmith = null;

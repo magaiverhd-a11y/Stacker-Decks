@@ -397,6 +397,14 @@ export function useGameSocket() {
     [send]
   );
 
+  const rerollShop = useCallback(() => {
+    send({ type: 'shop:reroll' });
+  }, [send]);
+
+  const bankSkipShop = useCallback(() => {
+    send({ type: 'shop:bank_skip' });
+  }, [send]);
+
   const transmuteShopSkills = useCallback(
     (skills: TransmuteSkillInput[]) => {
       send({ type: 'shop:transmute_skills', skills });
@@ -517,6 +525,8 @@ export function useGameSocket() {
     closeBlacksmith,
     backToShopTrip,
     buyShopItem,
+    rerollShop,
+    bankSkipShop,
     transmuteShopSkills,
     closeShop,
     scrapStationRelic,

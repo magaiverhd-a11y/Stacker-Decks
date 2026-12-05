@@ -75,6 +75,8 @@ function CrownfallShell() {
     closeBlacksmith,
     backToShopTrip,
     buyShopItem,
+    rerollShop,
+    bankSkipShop,
     transmuteShopSkills,
     closeShop,
     scrapStationRelic,
@@ -599,6 +601,8 @@ function CrownfallShell() {
                           onRemoveCompanionSlot={removeCompanionSlot}
                           onBackToShopTrip={backToShopTrip}
                           onBuyShopItem={buyShopItem}
+                          onRerollShop={rerollShop}
+                          onBankSkipShop={bankSkipShop}
                           onTransmuteShopSkills={transmuteShopSkills}
                           onCloseShop={closeShop}
                           onScrapStationRelic={scrapStationRelic}

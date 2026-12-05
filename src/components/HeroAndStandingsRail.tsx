@@ -276,7 +276,7 @@ export function HeroSheetCard({
       )}
 
       {/* Flat Combat Stats Strip */}
-      <div className="grid grid-cols-6 gap-1 text-center font-mono tabular-nums text-[11px]">
+      <div className="grid grid-cols-5 gap-1 text-center font-mono tabular-nums text-[11px]">
         <div className="py-1.5 px-1 rounded bg-[#0E131B]" title="Max Battle HP">
           <span className="text-[9px] text-slate-500 block font-sans">HP</span>
           <span className="text-slate-100 font-semibold">{me.stats.maxHp}</span>
@@ -288,10 +288,6 @@ export function HeroSheetCard({
         <div className="py-1.5 px-1 rounded bg-[#0E131B]" title="Armor (flat damage reduction on incoming hits)">
           <span className="text-[9px] text-slate-500 block font-sans">ARM</span>
           <span className="text-slate-100 font-semibold">{me.stats.def}</span>
-        </div>
-        <div className="py-1.5 px-1 rounded bg-[#0E131B]" title="Attacks per Turn">
-          <span className="text-[9px] text-slate-500 block font-sans">SPD</span>
-          <span className="text-amber-300 font-semibold">{me.stats.spd}/t</span>
         </div>
         <div className="py-1.5 px-1 rounded bg-[#0E131B]" title="Ultimate Mana Recharge per Turn">
           <span className="text-[9px] text-slate-500 block font-sans">ULT</span>

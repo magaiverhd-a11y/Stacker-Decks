@@ -1,11 +1,28 @@
 import React, { useId, useState } from 'react';
-import { Crosshair, Flame, PawPrint, Shield, Skull } from 'lucide-react';
+import {
+  Bomb,
+  Crosshair,
+  Droplets,
+  Flame,
+  FlaskConical,
+  Music,
+  PawPrint,
+  Shield,
+  Skull,
+  Target,
+} from 'lucide-react';
 import {
   CARD_PATH_ART,
   getPathHeroPortrait,
   SCENE_BLACKSMITH_FORGE,
   SCENE_QUEST_VAULT,
   SCENE_WILDERNESS_HUNT,
+  SHOP_BG_ACADEMY,
+  SHOP_BG_CARAVAN,
+  SHOP_BG_CRUCIBLE,
+  SHOP_BG_DICE_PIT,
+  SHOP_BG_FORTUNE,
+  SHOP_BG_PAWN,
 } from '../client/assets';
 import {
   COMPANION_CATALOG,
@@ -19,6 +36,7 @@ import {
   CompanionId,
   PrepSkillId,
   RelicItem,
+  ShopItemOffer,
   SkillId,
   StageCard,
   TurnCardId,
@@ -144,23 +162,48 @@ export const PATH_TOP_BADGE_STYLE: Record<
     plateClass: 'bg-sky-950/92 border-sky-400/85 text-sky-100',
     iconClass: 'text-sky-300',
   },
+  Bloodbath: {
+    name: 'Bloodbath',
+    plateClass: 'bg-red-950/92 border-red-400/90 text-red-100',
+    iconClass: 'text-red-300',
+  },
   Thief: {
     name: 'Assassin',
     plateClass: 'bg-yellow-950/92 border-yellow-400/90 text-yellow-100',
     iconClass: 'text-yellow-300',
+  },
+  Minstrel: {
+    name: 'Minstrel',
+    plateClass: 'bg-pink-950/92 border-pink-400/85 text-pink-100',
+    iconClass: 'text-pink-300',
   },
   Ranger: {
     name: 'Ranger',
     plateClass: 'bg-emerald-950/92 border-emerald-400/85 text-emerald-100',
     iconClass: 'text-emerald-300',
   },
+  Beastmaster: {
+    name: 'Beastmaster',
+    plateClass: 'bg-lime-950/92 border-lime-400/85 text-lime-100',
+    iconClass: 'text-lime-300',
+  },
   Wizard: {
     name: 'Wizard',
     plateClass: 'bg-amber-950/92 border-amber-400/90 text-amber-100',
     iconClass: 'text-amber-300',
   },
+  Explosion: {
+    name: 'Explosion',
+    plateClass: 'bg-orange-950/92 border-orange-400/90 text-orange-100',
+    iconClass: 'text-orange-300',
+  },
   Necromancer: {
     name: 'Necromancer',
+    plateClass: 'bg-purple-950/92 border-purple-400/85 text-purple-100',
+    iconClass: 'text-purple-300',
+  },
+  Witch: {
+    name: 'Witch',
     plateClass: 'bg-fuchsia-950/92 border-fuchsia-400/85 text-fuchsia-100',
     iconClass: 'text-fuchsia-300',
   },
@@ -190,12 +233,22 @@ export function PathTopBadge({
   const icon =
     path === 'Warrior' ? (
       <Shield className={iconCls} />
+    ) : path === 'Bloodbath' ? (
+      <Droplets className={iconCls} />
     ) : path === 'Thief' ? (
       <Crosshair className={iconCls} />
+    ) : path === 'Minstrel' ? (
+      <Music className={iconCls} />
     ) : path === 'Ranger' ? (
+      <Target className={iconCls} />
+    ) : path === 'Beastmaster' ? (
       <PawPrint className={iconCls} />
     ) : path === 'Wizard' ? (
       <Flame className={iconCls} />
+    ) : path === 'Explosion' ? (
+      <Bomb className={iconCls} />
+    ) : path === 'Witch' ? (
+      <FlaskConical className={iconCls} />
     ) : (
       <Skull className={iconCls} />
     );
@@ -295,12 +348,26 @@ const PATH_PALETTES: Record<
     gradient: 'from-[#102338] via-[#172133] to-[#0b0f18]',
     filigree: 'text-sky-300/75',
   },
+  Bloodbath: {
+    primary: '#f87171',
+    secondary: '#fca5a5',
+    glow: 'rgba(239, 68, 68, 0.38)',
+    gradient: 'from-[#2e1014] via-[#22121a] to-[#0d0a0f]',
+    filigree: 'text-red-300/80',
+  },
   Thief: {
     primary: '#fde047',
     secondary: '#f43f5e',
     glow: 'rgba(250, 204, 21, 0.30)',
     gradient: 'from-[#1f1c14] via-[#181724] to-[#0b0d14]',
     filigree: 'text-amber-300/75',
+  },
+  Minstrel: {
+    primary: '#f472b6',
+    secondary: '#fde047',
+    glow: 'rgba(244, 114, 182, 0.34)',
+    gradient: 'from-[#2b1227] via-[#1b1428] to-[#0b0d15]',
+    filigree: 'text-pink-300/80',
   },
   Ranger: {
     primary: '#6ee7b7',
@@ -309,6 +376,13 @@ const PATH_PALETTES: Record<
     gradient: 'from-[#0e261f] via-[#131f24] to-[#0a0f14]',
     filigree: 'text-emerald-300/75',
   },
+  Beastmaster: {
+    primary: '#bef264',
+    secondary: '#34d399',
+    glow: 'rgba(132, 204, 22, 0.34)',
+    gradient: 'from-[#1a2910] via-[#142018] to-[#0a0f0c]',
+    filigree: 'text-lime-300/80',
+  },
   Wizard: {
     primary: '#fbbf24',
     secondary: '#fb7185',
@@ -316,12 +390,26 @@ const PATH_PALETTES: Record<
     gradient: 'from-[#2a1c0e] via-[#1c1726] to-[#0b0d15]',
     filigree: 'text-amber-300/80',
   },
+  Explosion: {
+    primary: '#fb923c',
+    secondary: '#ef4444',
+    glow: 'rgba(249, 115, 22, 0.42)',
+    gradient: 'from-[#33160b] via-[#261116] to-[#0d0a0c]',
+    filigree: 'text-orange-300/85',
+  },
   Necromancer: {
     primary: '#d8b4fe',
     secondary: '#34d399',
     glow: 'rgba(192, 132, 252, 0.36)',
     gradient: 'from-[#221233] via-[#151324] to-[#0a0b14]',
     filigree: 'text-purple-300/80',
+  },
+  Witch: {
+    primary: '#e879f9',
+    secondary: '#a3e635',
+    glow: 'rgba(217, 70, 239, 0.36)',
+    gradient: 'from-[#27102f] via-[#161a21] to-[#0a0c12]',
+    filigree: 'text-fuchsia-300/80',
   },
 };
 
@@ -425,15 +513,35 @@ export function getTurnCardArt(cardId: TurnCardId): CardVisualSpec {
     case 'thief_shadow_dance':
       return makePathSpec('Thief', 'crimson_crescent', { primaryHex: '#f472b6', secondaryHex: '#fde047' });
 
-    // Ranger Actives
+    // Ranger Actives (Ranged Multi-Strikes, Precision & Spotter)
     case 'warden_briar_arrow':
+      return makePathSpec('Ranger', 'recurve_bow', { primaryHex: '#34d399', secondaryHex: '#a7f3d0' });
     case 'warden_gale_barrage':
+      return makePathSpec('Ranger', 'knife_barrage', { primaryHex: '#6ee7b7', secondaryHex: '#7dd3fc' });
     case 'wild_shot':
-      return makePathSpec('Ranger', 'recurve_bow');
+      return makePathSpec('Ranger', 'recurve_bow', { primaryHex: '#a7f3d0', secondaryHex: '#fde047' });
     case 'warden_hunt_command':
+      return makePathSpec('Ranger', 'spirit_wolf', { primaryHex: '#34d399', secondaryHex: '#fde68a' });
+    case 'ranger_twin_volley':
+      return makePathSpec('Ranger', 'recurve_bow', { primaryHex: '#6ee7b7', secondaryHex: '#f8fafc' });
+    case 'ranger_heartpiercer':
+      return makePathSpec('Ranger', 'heartseeker_mark', { primaryHex: '#34d399', secondaryHex: '#fde047' });
+    case 'ranger_deadeye_barrage':
+      return makePathSpec('Ranger', 'knife_barrage', { primaryHex: '#10b981', secondaryHex: '#fef08a' });
+
+    // Beastmaster 6 Actives (Companions, Pack Scaling & High HP)
+    case 'beastmaster_fang_command':
+      return makePathSpec('Beastmaster', 'spirit_wolf', { primaryHex: '#a3e635', secondaryHex: '#fde047' });
+    case 'beastmaster_wild_mend':
+      return makePathSpec('Beastmaster', 'verdant_sun', { primaryHex: '#bef264', secondaryHex: '#4ade80' });
+    case 'beastmaster_pack_ambush':
+      return makePathSpec('Beastmaster', 'crimson_crescent', { primaryHex: '#a3e635', secondaryHex: '#fb923c' });
     case 'alpha_roar':
+      return makePathSpec('Beastmaster', 'spirit_wolf', { primaryHex: '#d9f99d', secondaryHex: '#f59e0b' });
+    case 'beastmaster_behemoth_roar':
+      return makePathSpec('Beastmaster', 'tower_bulwark', { primaryHex: '#84cc16', secondaryHex: '#fde68a' });
     case 'beastmaster_primal_stampede':
-      return makePathSpec('Ranger', 'spirit_wolf');
+      return makePathSpec('Beastmaster', 'titan_heart', { primaryHex: '#a3e635', secondaryHex: '#fde047' });
 
     // Wizard Actives
     case 'pyromancer_cinder_bolt':
@@ -455,6 +563,68 @@ export function getTurnCardArt(cardId: TurnCardId): CardVisualSpec {
     case 'curse_detonate':
     case 'occultist_abyssal_ritual':
       return makePathSpec('Necromancer', 'cursed_chalice');
+
+    // Bloodbath 6 Actives
+    case 'bloodbath_rending_cleave':
+      return makePathSpec('Bloodbath', 'greatsword_cleave', { primaryHex: '#f87171', secondaryHex: '#fbbf24' });
+    case 'bloodbath_crimson_flurry':
+      return makePathSpec('Bloodbath', 'steel_whirlwind', { primaryHex: '#fb7185', secondaryHex: '#fca5a5' });
+    case 'bloodbath_blood_sacrifice':
+      return makePathSpec('Bloodbath', 'cursed_chalice', { primaryHex: '#ef4444', secondaryHex: '#fde047' });
+    case 'bloodbath_savage_rampage':
+      return makePathSpec('Bloodbath', 'crimson_crescent', { primaryHex: '#f87171', secondaryHex: '#fb923c' });
+    case 'bloodbath_undying_roar':
+      return makePathSpec('Bloodbath', 'titan_heart', { primaryHex: '#fca5a5', secondaryHex: '#ef4444' });
+    case 'bloodbath_berserker_cataclysm':
+      return makePathSpec('Bloodbath', 'sun_hammer', { primaryHex: '#ef4444', secondaryHex: '#fde047' });
+
+    // Minstrel 6 Actives
+    case 'minstrel_flourish':
+      return makePathSpec('Minstrel', 'eclipse_lunge', { primaryHex: '#f472b6', secondaryHex: '#fde047' });
+    case 'minstrel_feint_step':
+      return makePathSpec('Minstrel', 'smoke_shroud', { primaryHex: '#f9a8d4', secondaryHex: '#c4b5fd' });
+    case 'minstrel_crescendo_slash':
+      return makePathSpec('Minstrel', 'crimson_crescent', { primaryHex: '#f472b6', secondaryHex: '#fef08a' });
+    case 'minstrel_ballad_of_blades':
+      return makePathSpec('Minstrel', 'knife_barrage', { primaryHex: '#f9a8d4', secondaryHex: '#38bdf8' });
+    case 'minstrel_phantom_waltz':
+      return makePathSpec('Minstrel', 'verdant_sun', { primaryHex: '#f472b6', secondaryHex: '#e9d5ff' });
+    case 'minstrel_grand_finale':
+      return makePathSpec('Minstrel', 'crown_crest', { primaryHex: '#fde047', secondaryHex: '#f472b6' });
+
+    // Witch's Path 6 Actives (Hexes, Volatile Brews & Cauldron Detonations)
+    case 'witch_hex_bolt':
+      return makePathSpec('Witch', 'arcane_prism', { primaryHex: '#e879f9', secondaryHex: '#a3e635' });
+    case 'witch_bubbling_brew':
+      return makePathSpec('Witch', 'cursed_chalice', { primaryHex: '#a3e635', secondaryHex: '#e879f9' });
+    case 'witch_venom_tincture':
+      return makePathSpec('Witch', 'venom_fang', { primaryHex: '#c084fc', secondaryHex: '#84cc16' });
+    case 'witch_wither_ward':
+      return makePathSpec('Witch', 'smoke_shroud', { primaryHex: '#d946ef', secondaryHex: '#c4b5fd' });
+    case 'witch_boil_over':
+      return makePathSpec('Witch', 'solar_flame', { primaryHex: '#f0abfc', secondaryHex: '#bef264' });
+    case 'witch_grand_cauldron':
+      return makePathSpec('Witch', 'cursed_chalice', { primaryHex: '#f472b6', secondaryHex: '#fde047' });
+
+    // Megumin Starters & Explosion Path Actives (Ultimate Cycling, Ultimate Power & Companions)
+    case 'megumin_chant_verse':
+      return makePathSpec('Explosion', 'solar_flame', { primaryHex: '#fb923c', secondaryHex: '#fef08a' });
+    case 'megumin_staff_bonk':
+      return makePathSpec('Explosion', 'sun_hammer', { primaryHex: '#f87171', secondaryHex: '#fbbf24' });
+    case 'megumin_familiar_shield':
+      return makePathSpec('Explosion', 'spirit_wolf', { primaryHex: '#ef4444', secondaryHex: '#fde047' });
+    case 'explosion_mana_chant':
+      return makePathSpec('Explosion', 'arcane_prism', { primaryHex: '#fb923c', secondaryHex: '#fde047' });
+    case 'explosion_bodyguard_call':
+      return makePathSpec('Explosion', 'spirit_wolf', { primaryHex: '#fb923c', secondaryHex: '#34d399' });
+    case 'explosion_aether_battery':
+      return makePathSpec('Explosion', 'lightning_meteor', { primaryHex: '#fde047', secondaryHex: '#ef4444' });
+    case 'explosion_bunker_ward':
+      return makePathSpec('Explosion', 'tower_bulwark', { primaryHex: '#f87171', secondaryHex: '#7dd3fc' });
+    case 'explosion_familiar_rally':
+      return makePathSpec('Explosion', 'war_banner', { primaryHex: '#fb923c', secondaryHex: '#bef264' });
+    case 'explosion_apocalypse_rite':
+      return makePathSpec('Explosion', 'solar_flame', { primaryHex: '#fef08a', secondaryHex: '#dc2626' });
 
     default:
       return makePathSpec(path, 'greatsword_cleave');
@@ -494,6 +664,12 @@ export function getPrepSkillArt(prepId: PrepSkillId): CardVisualSpec {
     case 'necromancer_hex_ritual':
     case 'necromancer_blood_pact':
       return makePathSpec('Necromancer', 'cursed_chalice');
+    case 'megumin_crimson_chant':
+      return makePathSpec('Explosion', 'solar_flame', { primaryHex: '#fb923c', secondaryHex: '#fef08a' });
+    case 'megumin_chomusuke_guard':
+      return makePathSpec('Explosion', 'spirit_wolf', { primaryHex: '#ef4444', secondaryHex: '#fde047' });
+    case 'megumin_eyepatch_seal':
+      return makePathSpec('Explosion', 'arcane_prism', { primaryHex: '#f87171', secondaryHex: '#fbbf24' });
     default:
       return makePathSpec(path, 'tower_bulwark');
   }
@@ -536,6 +712,12 @@ export function getUltimateArt(ultId: UltimateChoiceId): CardVisualSpec {
       return makePathSpec('Necromancer', 'lich_skull', { ...goldTrim, primaryHex: '#e9d5ff', secondaryHex: '#fbbf24' });
     case 'necromancer_plague_eruption':
       return makePathSpec('Necromancer', 'cursed_chalice', { ...goldTrim, primaryHex: '#c084fc', secondaryHex: '#4ade80' });
+    case 'megumin_explosion':
+      return makePathSpec('Explosion', 'solar_flame', { ...goldTrim, primaryHex: '#fef08a', secondaryHex: '#dc2626' });
+    case 'megumin_crimson_nova':
+      return makePathSpec('Explosion', 'lightning_meteor', { ...goldTrim, primaryHex: '#fb923c', secondaryHex: '#ef4444' });
+    case 'megumin_bakuretsu_finale':
+      return makePathSpec('Explosion', 'crown_crest', { ...goldTrim, primaryHex: '#fde047', secondaryHex: '#dc2626' });
     default:
       return makePathSpec(path, 'crown_crest', goldTrim);
   }
@@ -598,11 +780,67 @@ export function getPassiveSkillArt(skillId: SkillId): CardVisualSpec {
     case 'thief_phantom_guard':
       return makePathSpec('Thief', 'smoke_shroud', { primaryHex: '#7dd3fc', secondaryHex: '#c4b5fd' });
 
-    // Other 3 Paths
+    // Bloodbath 4 Passives
+    case 'bloodbath_passive':
+      return makePathSpec('Bloodbath', 'crimson_crescent', { primaryHex: '#f87171', secondaryHex: '#fde047' });
+    case 'bloodbath_active':
+      return makePathSpec('Bloodbath', 'greatsword_cleave', { primaryHex: '#ef4444', secondaryHex: '#fca5a5' });
+    case 'bloodbath_vital_surge':
+      return makePathSpec('Bloodbath', 'titan_heart', { primaryHex: '#fb7185', secondaryHex: '#fbbf24' });
+    case 'bloodbath_relentless_fury':
+      return makePathSpec('Bloodbath', 'steel_whirlwind', { primaryHex: '#f87171', secondaryHex: '#fb923c' });
+
+    // Minstrel 4 Passives
+    case 'minstrel_passive':
+      return makePathSpec('Minstrel', 'eclipse_lunge', { primaryHex: '#f472b6', secondaryHex: '#fde047' });
+    case 'minstrel_active':
+      return makePathSpec('Minstrel', 'crown_crest', { primaryHex: '#f9a8d4', secondaryHex: '#fef08a' });
+    case 'minstrel_nimble_footwork':
+      return makePathSpec('Minstrel', 'smoke_shroud', { primaryHex: '#fbcfe8', secondaryHex: '#c4b5fd' });
+    case 'minstrel_virtuoso_tempo':
+      return makePathSpec('Minstrel', 'heartseeker_mark', { primaryHex: '#f472b6', secondaryHex: '#fbbf24' });
+
+    // Ranger 4 Passives
     case 'ranger_passive':
-      return makePathSpec('Ranger', 'recurve_bow');
+      return makePathSpec('Ranger', 'recurve_bow', { primaryHex: '#34d399', secondaryHex: '#fde047' });
     case 'ranger_active':
-      return makePathSpec('Ranger', 'spirit_wolf');
+      return makePathSpec('Ranger', 'knife_barrage', { primaryHex: '#6ee7b7', secondaryHex: '#7dd3fc' });
+    case 'ranger_quiver_tempo':
+      return makePathSpec('Ranger', 'recurve_bow', { primaryHex: '#a7f3d0', secondaryHex: '#38bdf8' });
+    case 'ranger_eagle_eye':
+      return makePathSpec('Ranger', 'heartseeker_mark', { primaryHex: '#34d399', secondaryHex: '#fef08a' });
+
+    // Beastmaster 4 Passives
+    case 'beastmaster_passive':
+      return makePathSpec('Beastmaster', 'spirit_wolf', { primaryHex: '#a3e635', secondaryHex: '#fde047' });
+    case 'beastmaster_active':
+      return makePathSpec('Beastmaster', 'spirit_wolf', { primaryHex: '#bef264', secondaryHex: '#fb923c' });
+    case 'beastmaster_thick_hide':
+      return makePathSpec('Beastmaster', 'titan_heart', { primaryHex: '#84cc16', secondaryHex: '#6ee7b7' });
+    case 'beastmaster_feral_bond':
+      return makePathSpec('Beastmaster', 'verdant_sun', { primaryHex: '#a3e635', secondaryHex: '#fbbf24' });
+
+    // Witch's Path 4 Passives
+    case 'witch_passive':
+      return makePathSpec('Witch', 'cursed_chalice', { primaryHex: '#e879f9', secondaryHex: '#a3e635' });
+    case 'witch_active':
+      return makePathSpec('Witch', 'solar_flame', { primaryHex: '#d946ef', secondaryHex: '#bef264' });
+    case 'witch_coven_elixir':
+      return makePathSpec('Witch', 'verdant_sun', { primaryHex: '#a3e635', secondaryHex: '#f0abfc' });
+    case 'witch_malefic_hex':
+      return makePathSpec('Witch', 'lich_skull', { primaryHex: '#c084fc', secondaryHex: '#f472b6' });
+
+    // Explosion Path 4 Passives
+    case 'explosion_passive':
+      return makePathSpec('Explosion', 'solar_flame', { primaryHex: '#fef08a', secondaryHex: '#dc2626' });
+    case 'explosion_active':
+      return makePathSpec('Explosion', 'lightning_meteor', { primaryHex: '#fb923c', secondaryHex: '#ef4444' });
+    case 'explosion_crimson_bunker':
+      return makePathSpec('Explosion', 'tower_bulwark', { primaryHex: '#f87171', secondaryHex: '#fbbf24' });
+    case 'explosion_familiar_pact':
+      return makePathSpec('Explosion', 'spirit_wolf', { primaryHex: '#fb923c', secondaryHex: '#6ee7b7' });
+
+    // Other 2 Paths
     case 'wizard_passive':
       return makePathSpec('Wizard', 'arcane_prism');
     case 'wizard_active':
@@ -697,10 +935,15 @@ export function getStageCardArt(card: StageCard): CardVisualSpec {
     const pal = PATH_PALETTES[card.pathId];
     const motifByPath: Record<BuildPathId, CardArtMotif> = {
       Warrior: 'tower_bulwark',
+      Bloodbath: 'crimson_crescent',
       Thief: 'twin_daggers',
+      Minstrel: 'eclipse_lunge',
       Ranger: 'recurve_bow',
+      Beastmaster: 'spirit_wolf',
       Wizard: 'arcane_prism',
+      Explosion: 'solar_flame',
       Necromancer: 'lich_skull',
+      Witch: 'cursed_chalice',
     };
     return {
       motif: motifByPath[card.pathId],
@@ -765,7 +1008,7 @@ export function getStageCardArt(card: StageCard): CardVisualSpec {
     if (card.shopTripCategory === 'scrapping') {
       return {
         motif: 'forge_anvil',
-        backdropUrl: SCENE_BLACKSMITH_FORGE,
+        backdropUrl: SHOP_BG_CRUCIBLE,
         primaryHex: '#fb923c',
         secondaryHex: '#f8fafc',
         glowRgba: 'rgba(251, 146, 60, 0.38)',
@@ -776,7 +1019,7 @@ export function getStageCardArt(card: StageCard): CardVisualSpec {
     if (card.shopTripCategory === 'gambling') {
       return {
         motif: 'fortune_altar',
-        backdropUrl: SCENE_QUEST_VAULT,
+        backdropUrl: SHOP_BG_FORTUNE,
         primaryHex: '#f0abfc',
         secondaryHex: '#fde047',
         glowRgba: 'rgba(232, 121, 249, 0.42)',
@@ -786,7 +1029,7 @@ export function getStageCardArt(card: StageCard): CardVisualSpec {
     }
     return {
       motif: 'merchant_scale',
-      backdropUrl: SCENE_QUEST_VAULT,
+      backdropUrl: SHOP_BG_CARAVAN,
       primaryHex: '#fde047',
       secondaryHex: '#fb923c',
       glowRgba: 'rgba(251, 191, 36, 0.38)',
@@ -798,7 +1041,7 @@ export function getStageCardArt(card: StageCard): CardVisualSpec {
     if (card.shopDestinationId === 'alchemist_crucible') {
       return {
         motif: 'fortune_altar',
-        backdropUrl: SCENE_QUEST_VAULT,
+        backdropUrl: SHOP_BG_CRUCIBLE,
         primaryHex: '#c084fc',
         secondaryHex: '#38bdf8',
         glowRgba: 'rgba(192, 132, 252, 0.40)',
@@ -809,7 +1052,7 @@ export function getStageCardArt(card: StageCard): CardVisualSpec {
     if (card.shopDestinationId === 'pawn_broker') {
       return {
         motif: 'merchant_scale',
-        backdropUrl: SCENE_QUEST_VAULT,
+        backdropUrl: SHOP_BG_PAWN,
         primaryHex: '#34d399',
         secondaryHex: '#fde047',
         glowRgba: 'rgba(52, 211, 153, 0.36)',
@@ -819,7 +1062,7 @@ export function getStageCardArt(card: StageCard): CardVisualSpec {
     }
     return {
       motif: 'forge_anvil',
-      backdropUrl: SCENE_BLACKSMITH_FORGE,
+      backdropUrl: SCENE_WILDERNESS_HUNT,
       primaryHex: '#fb923c',
       secondaryHex: '#fde047',
       glowRgba: 'rgba(251, 146, 60, 0.40)',
@@ -842,7 +1085,7 @@ export function getStageCardArt(card: StageCard): CardVisualSpec {
     if (card.shopDestinationId === 'relic_roulette') {
       return {
         motif: 'crown_crest',
-        backdropUrl: SCENE_BLACKSMITH_FORGE,
+        backdropUrl: SCENE_QUEST_VAULT,
         primaryHex: '#e879f9',
         secondaryHex: '#fb923c',
         glowRgba: 'rgba(232, 121, 249, 0.42)',
@@ -853,7 +1096,7 @@ export function getStageCardArt(card: StageCard): CardVisualSpec {
     if (card.shopDestinationId === 'cursed_dice_pit') {
       return {
         motif: 'fortune_altar',
-        backdropUrl: SCENE_QUEST_VAULT,
+        backdropUrl: SHOP_BG_DICE_PIT,
         primaryHex: '#fb7185',
         secondaryHex: '#e879f9',
         glowRgba: 'rgba(244, 63, 94, 0.42)',
@@ -863,7 +1106,7 @@ export function getStageCardArt(card: StageCard): CardVisualSpec {
     }
     return {
       motif: 'fortune_altar',
-      backdropUrl: SCENE_QUEST_VAULT,
+      backdropUrl: SHOP_BG_FORTUNE,
       primaryHex: '#f0abfc',
       secondaryHex: '#fde047',
       glowRgba: 'rgba(232, 121, 249, 0.38)',
@@ -875,7 +1118,7 @@ export function getStageCardArt(card: StageCard): CardVisualSpec {
     if (card.shopDestinationId === 'arcane_academy') {
       return {
         motif: 'crown_crest',
-        backdropUrl: SCENE_QUEST_VAULT,
+        backdropUrl: SHOP_BG_ACADEMY,
         primaryHex: '#38bdf8',
         secondaryHex: '#c084fc',
         glowRgba: 'rgba(56, 189, 248, 0.38)',
@@ -885,7 +1128,7 @@ export function getStageCardArt(card: StageCard): CardVisualSpec {
     }
     return {
       motif: 'merchant_scale',
-      backdropUrl: SCENE_QUEST_VAULT,
+      backdropUrl: SHOP_BG_CARAVAN,
       primaryHex: '#fde047',
       secondaryHex: '#fb923c',
       glowRgba: 'rgba(251, 191, 36, 0.35)',
@@ -901,6 +1144,74 @@ export function getStageCardArt(card: StageCard): CardVisualSpec {
     glowRgba: 'rgba(251, 191, 36, 0.38)',
     fallbackGradient: 'from-[#281e12] via-[#181722] to-[#0b0d14]',
     filigreeClass: 'text-amber-300/85',
+  };
+}
+
+export function getShopOfferArt(item: ShopItemOffer): CardVisualSpec {
+  if (item.kind === 'active_card' && item.turnCardId) {
+    return getTurnCardArt(item.turnCardId);
+  }
+  if (item.kind === 'passive_skill' && item.passiveSkillId) {
+    return getPassiveSkillArt(item.passiveSkillId);
+  }
+  if (item.kind === 'relic' && item.relic) {
+    return getRelicArt(item.relic);
+  }
+  if (item.kind === 'companion_pack' && item.companionId) {
+    return getCompanionArt(item.companionId);
+  }
+  if (item.kind === 'skill_tome') {
+    return {
+      motif: 'arcane_prism',
+      backdropUrl: SHOP_BG_ACADEMY,
+      primaryHex: '#c084fc',
+      secondaryHex: '#38bdf8',
+      glowRgba: 'rgba(192, 132, 252, 0.42)',
+      fallbackGradient: 'from-[#261442] via-[#141529] to-[#0a0d16]',
+      filigreeClass: 'text-purple-300/85',
+    };
+  }
+  if (item.kind === 'forge_pack') {
+    return {
+      motif: 'forge_anvil',
+      backdropUrl: SCENE_BLACKSMITH_FORGE,
+      primaryHex: '#fb923c',
+      secondaryHex: '#fde047',
+      glowRgba: 'rgba(251, 146, 60, 0.42)',
+      fallbackGradient: 'from-[#2e180d] via-[#1a151a] to-[#0b0d14]',
+      filigreeClass: 'text-orange-300/85',
+    };
+  }
+  if (item.kind === 'crown_salve') {
+    return {
+      motif: 'titan_heart',
+      backdropUrl: SHOP_BG_CRUCIBLE,
+      primaryHex: '#34d399',
+      secondaryHex: '#a7f3d0',
+      glowRgba: 'rgba(52, 211, 153, 0.42)',
+      fallbackGradient: 'from-[#0d2d22] via-[#111c20] to-[#0a0f16]',
+      filigreeClass: 'text-emerald-300/85',
+    };
+  }
+  if (item.kind === 'war_tonic') {
+    return {
+      motif: 'solar_flame',
+      backdropUrl: SHOP_BG_CRUCIBLE,
+      primaryHex: '#fb923c',
+      secondaryHex: '#f43f5e',
+      glowRgba: 'rgba(249, 115, 22, 0.42)',
+      fallbackGradient: 'from-[#36160d] via-[#1e1218] to-[#0b0d14]',
+      filigreeClass: 'text-orange-300/85',
+    };
+  }
+  return {
+    motif: 'merchant_scale',
+    backdropUrl: SHOP_BG_ACADEMY,
+    primaryHex: '#38bdf8',
+    secondaryHex: '#fde047',
+    glowRgba: 'rgba(56, 189, 248, 0.38)',
+    fallbackGradient: 'from-[#0f243a] via-[#131a2a] to-[#0a0e17]',
+    filigreeClass: 'text-sky-300/85',
   };
 }
 
@@ -1599,7 +1910,7 @@ export function CardArtBanner({
   className = '',
 }: {
   art: CardVisualSpec;
-  size?: 'big' | 'mini' | 'compact';
+  size?: 'big' | 'shop' | 'mini' | 'compact';
   topBarClass?: string;
   topLeft?: React.ReactNode;
   topRight?: React.ReactNode;
@@ -1611,16 +1922,20 @@ export function CardArtBanner({
   const heightClass =
     size === 'big'
       ? 'h-[116px] sm:h-[126px]'
-      : size === 'mini'
-        ? 'h-[44px]'
-        : 'h-[28px]';
+      : size === 'shop'
+        ? 'h-[68px] sm:h-[78px]'
+        : size === 'mini'
+          ? 'h-[44px]'
+          : 'h-[28px]';
 
   const emblemSize =
     size === 'big'
       ? 'w-[62px] h-[62px] sm:w-[68px] sm:h-[68px]'
-      : size === 'mini'
-        ? 'w-7 h-7'
-        : 'w-5 h-5';
+      : size === 'shop'
+        ? 'w-11 h-11 sm:w-12 sm:h-12'
+        : size === 'mini'
+          ? 'w-7 h-7'
+          : 'w-5 h-5';
 
   return (
     <div
@@ -1631,7 +1946,7 @@ export function CardArtBanner({
         <span
           aria-hidden="true"
           className={`pointer-events-none absolute inset-x-0 top-0 z-30 ${
-            size === 'big' ? 'h-[4px]' : 'h-[3px]'
+            size === 'big' || size === 'shop' ? 'h-[4px]' : 'h-[3px]'
           } ${topBarClass}`}
         />
       )}
@@ -1647,7 +1962,7 @@ export function CardArtBanner({
           className={`absolute inset-0 w-full h-full object-cover ${
             art.artFocalClass ?? 'object-center'
           } ${
-            size === 'big'
+            size === 'big' || size === 'shop'
               ? 'opacity-72 scale-[1.03] group-hover:scale-110 transition-transform duration-300'
               : 'opacity-55 scale-[1.06]'
           }`}
@@ -1658,7 +1973,7 @@ export function CardArtBanner({
       <div
         aria-hidden="true"
         className={`absolute inset-0 ${
-          size === 'big'
+          size === 'big' || size === 'shop'
             ? 'bg-gradient-to-t from-[#0B0F18] via-[#0B0F18]/40 to-[#080B12]/70'
             : 'bg-gradient-to-t from-[#090D16]/95 via-[#090D16]/45 to-[#090D16]/60'
         }`}
@@ -1668,13 +1983,13 @@ export function CardArtBanner({
       <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
         <div
           className={`relative flex items-center justify-center rounded-full ${
-            size === 'big' ? 'p-2.5' : 'p-1'
+            size === 'big' ? 'p-2.5' : size === 'shop' ? 'p-1.5' : 'p-1'
           }`}
           style={{
             background: `radial-gradient(circle, ${art.glowRgba} 0%, rgba(10,14,22,0) 72%)`,
           }}
         >
-          {size === 'big' && (
+          {(size === 'big' || size === 'shop') && (
             <span
               aria-hidden="true"
               className="absolute inset-0.5 rounded-full border border-white/15"

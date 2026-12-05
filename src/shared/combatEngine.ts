@@ -59,7 +59,7 @@ export function playerToCombatant(player: PlayerState): CombatantSnapshot {
     maxMana: MAX_MANA,
     atk: player.stats.atk,
     def: player.stats.def,
-    spd: Math.max(1, Math.round(player.stats.spd)),
+    spd: 1,
     crit: player.stats.crit,
     lifesteal: player.stats.lifesteal,
     ultRegen: player.stats.ultRegen,
@@ -133,6 +133,7 @@ interface FighterRuntime {
   vowStacks: number;
   momentumStacks: number;
   secondWindUsed: boolean;
+  vitalSurgeUsed: boolean;
   sequenceCursor: number;
   bonusAtk: number;
   bonusDef: number;
@@ -140,12 +141,23 @@ interface FighterRuntime {
   bonusLifesteal: number;
   prepThornReady: boolean;
   turnBonusUltGained: number;
+  turnBonusFollowups: number;
   curseStacks: number;
   vengeanceStacks: number;
   shreddedDef: number;
   thornsEmpowered: boolean;
   predatorMarked: boolean;
   warHornUsedThisTurn: boolean;
+  performanceStacks: number;
+  minstrelDodgeHits: number;
+  brewStacks: number;
+  hexedAtkPenalty: number;
+  hexedDefPenalty: number;
+  packPowerBonus: number;
+  chantStacks: number;
+  meguminExhaustedTurns: number;
+  survivalInstinctUsed: boolean;
+  bonusUltRegen: number;
   flatMatchupBonus: number;
   skillRanks: Map<SkillId, number>;
   synergyIds: Set<string>;
@@ -161,22 +173,53 @@ function getRelicsByTrigger(f: FighterRuntime, triggerId: RelicTriggerId): Relic
   return f.relics.filter((r) => !r.isScrap && r.triggerId === triggerId);
 }
 
+function isBloodbathEnraged(f: FighterRuntime): boolean {
+  const bbTier = f.pathTiers.Bloodbath;
+  const bbPass = getRank(f, 'bloodbath_passive');
+  if (bbTier <= 0 && bbPass <= 0 && !f.synergyIds.has('syn_bloodbath')) return false;
+  const threshold = f.synergyIds.has('syn_bloodbath') ? 0.7 : bbTier >= 3 && bbPass <= 0 ? 0.5 : 0.6;
+  return f.hp <= Math.round(f.snap.maxHp * threshold);
+}
+
 function getCurrentAtk(f: FighterRuntime): number {
   const warRank = getRank(f, 'warrior_passive');
   const perStack = warRank > 0 || f.pathTiers.Warrior > 0 ? 2 : 1;
-  return f.snap.atk + f.bonusAtk + f.vengeanceStacks * perStack;
+  const bbTier = f.pathTiers.Bloodbath;
+  const bbPass = getRank(f, 'bloodbath_passive');
+  const bloodEnrageAtk = isBloodbathEnraged(f)
+    ? [0, 10, 20, 34, 54][bbTier] +
+      ([0, 16, 28, 42][bbPass] ?? 0) +
+      (f.synergyIds.has('syn_bloodbath') ? 18 : 0)
+    : 0;
+  const minstrelPerfAtk =
+    f.performanceStacks * (f.pathTiers.Minstrel >= 2 || getRank(f, 'minstrel_passive') > 0 ? 6 : 3);
+  return Math.max(
+    4,
+    f.snap.atk +
+      f.bonusAtk +
+      f.vengeanceStacks * perStack +
+      bloodEnrageAtk +
+      minstrelPerfAtk -
+      f.hexedAtkPenalty
+  );
 }
 
 function getCurrentDef(f: FighterRuntime): number {
-  return Math.max(0, f.snap.def + f.bonusDef + f.vengeanceStacks - f.shreddedDef);
+  const bulwarkEnrageArm =
+    f.synergyIds.has('combo_crimson_bulwark') && isBloodbathEnraged(f) ? 6 : 0;
+  return Math.max(
+    0,
+    f.snap.def + f.bonusDef + f.vengeanceStacks + bulwarkEnrageArm - f.shreddedDef - f.hexedDefPenalty
+  );
 }
 
 function getCurrentCrit(f: FighterRuntime): number {
-  return Math.max(0, f.snap.crit + f.bonusCrit);
+  return Math.max(0, f.snap.crit + f.bonusCrit + f.performanceStacks);
 }
 
 function getCurrentLifesteal(f: FighterRuntime): number {
-  return Math.max(0, f.snap.lifesteal + f.bonusLifesteal);
+  const bloodlustDrain = f.pathTiers.Bloodbath >= 4 && isBloodbathEnraged(f) ? 10 : 0;
+  return Math.max(0, f.snap.lifesteal + f.bonusLifesteal + bloodlustDrain);
 }
 
 /**
@@ -223,10 +266,15 @@ function createRuntime(
   const counts = snap.pathCardCounts;
   const pathTiers: Record<BuildPathId, PathSynergyTier> = {
     Warrior: getPathSynergyTier(counts?.Warrior ?? 0),
+    Bloodbath: getPathSynergyTier(counts?.Bloodbath ?? 0),
     Thief: getPathSynergyTier(counts?.Thief ?? 0),
+    Minstrel: getPathSynergyTier(counts?.Minstrel ?? 0),
     Ranger: getPathSynergyTier(counts?.Ranger ?? 0),
+    Beastmaster: getPathSynergyTier(counts?.Beastmaster ?? 0),
     Wizard: getPathSynergyTier(counts?.Wizard ?? 0),
+    Explosion: getPathSynergyTier(counts?.Explosion ?? 0),
     Necromancer: getPathSynergyTier(counts?.Necromancer ?? 0),
+    Witch: getPathSynergyTier(counts?.Witch ?? 0),
   };
 
   const relics = snap.equippedRelics ?? [];
@@ -253,6 +301,13 @@ function createRuntime(
   if (pathTiers.Wizard >= 2) {
     startingShield += pathTiers.Wizard >= 4 ? 60 : 30;
   }
+  if (pathTiers.Explosion > 0) {
+    startingShield += [0, 25, 40, 60, 100][pathTiers.Explosion];
+  }
+  const exBunkerRank = skillRanks.get('explosion_crimson_bunker') ?? 0;
+  if (exBunkerRank > 0) {
+    startingShield += [0, 40, 65, 95][exBunkerRank] ?? 40;
+  }
   if (synergyIds.has('combo_runeforged_bastion')) {
     startingShield += Math.max(1, relicCount) * 16;
   }
@@ -276,24 +331,69 @@ function createRuntime(
 
   const rngPassRank = skillRanks.get('ranger_passive') ?? 0;
   const rngActRank = skillRanks.get('ranger_active') ?? 0;
-  const hasRanger =
+  const bmPassRank = skillRanks.get('beastmaster_passive') ?? 0;
+  const bmActRank = skillRanks.get('beastmaster_active') ?? 0;
+  const bmHideRank = skillRanks.get('beastmaster_thick_hide') ?? 0;
+  const bmBondRank = skillRanks.get('beastmaster_feral_bond') ?? 0;
+  const exFamiliarRank = skillRanks.get('explosion_familiar_pact') ?? 0;
+  const isExplosionFamiliar =
+    snap.classId === 'megumin' ||
+    pathTiers.Explosion > 0 ||
+    exFamiliarRank > 0 ||
+    snap.unlockedPaths?.includes('Explosion') ||
+    snap.prepSkillId === 'megumin_chomusuke_guard';
+  const hasCompanionPath =
     rngPassRank > 0 ||
     rngActRank > 0 ||
+    bmPassRank > 0 ||
+    bmActRank > 0 ||
+    bmHideRank > 0 ||
+    bmBondRank > 0 ||
+    isExplosionFamiliar ||
     pathTiers.Ranger > 0 ||
+    pathTiers.Beastmaster > 0 ||
     snap.unlockedPaths?.includes('Ranger') ||
+    snap.unlockedPaths?.includes('Beastmaster') ||
     snap.prepSkillId === 'warden_pack_call' ||
     snap.ultimateId === 'warden_alpha_stampede' ||
-    turnSlots.some((s) => s && (s.cardId === 'wild_shot' || s.cardId === 'alpha_roar'));
+    turnSlots.some(
+      (s) =>
+        s &&
+        (s.cardId === 'wild_shot' ||
+          s.cardId === 'alpha_roar' ||
+          s.cardId === 'ranger_deadeye_barrage' ||
+          s.cardId === 'beastmaster_fang_command' ||
+          s.cardId === 'beastmaster_wild_mend' ||
+          s.cardId === 'beastmaster_pack_ambush' ||
+          s.cardId === 'beastmaster_behemoth_roar' ||
+          s.cardId === 'beastmaster_primal_stampede' ||
+          s.cardId === 'megumin_staff_bonk' ||
+          s.cardId === 'megumin_familiar_shield' ||
+          s.cardId === 'explosion_bodyguard_call' ||
+          s.cardId === 'explosion_familiar_rally' ||
+          s.cardId === 'explosion_apocalypse_rite')
+    );
   const rawComps: PlayerCompanion[] = snap.companions?.length
     ? snap.companions.map((c) => ({ ...c }))
     : snap.companion
       ? [{ ...snap.companion }]
       : [];
   let isSpiritWolf = false;
-  if (rawComps.length === 0 && hasRanger) {
+  if (rawComps.length === 0 && hasCompanionPath) {
     rawComps.push({
-      id: 'iron_hound',
-      rank: Math.max(1, rngPassRank || rngActRank || pathTiers.Ranger || 1),
+      id: isExplosionFamiliar ? 'ember_fox' : 'iron_hound',
+      rank: Math.max(
+        1,
+        bmPassRank ||
+          bmActRank ||
+          rngPassRank ||
+          rngActRank ||
+          exFamiliarRank ||
+          pathTiers.Beastmaster ||
+          pathTiers.Ranger ||
+          pathTiers.Explosion ||
+          1
+      ),
     });
     isSpiritWolf = true;
   }
@@ -318,6 +418,7 @@ function createRuntime(
     vowStacks: 0,
     momentumStacks: 0,
     secondWindUsed: false,
+    vitalSurgeUsed: false,
     sequenceCursor: 0,
     bonusAtk: 0,
     bonusDef: 0,
@@ -325,12 +426,23 @@ function createRuntime(
     bonusLifesteal: 0,
     prepThornReady: false,
     turnBonusUltGained: 0,
+    turnBonusFollowups: 0,
     curseStacks: 0,
     vengeanceStacks: 0,
     shreddedDef: 0,
     thornsEmpowered: false,
     predatorMarked: false,
     warHornUsedThisTurn: false,
+    performanceStacks: 0,
+    minstrelDodgeHits: 0,
+    brewStacks: 0,
+    hexedAtkPenalty: 0,
+    hexedDefPenalty: 0,
+    packPowerBonus: 0,
+    chantStacks: 0,
+    meguminExhaustedTurns: 0,
+    survivalInstinctUsed: false,
+    bonusUltRegen: 0,
     flatMatchupBonus,
     skillRanks,
     synergyIds,
@@ -565,38 +677,34 @@ export function simulateCombat(params: {
     rightMana: fighters.right.mana,
   });
 
-  // Determine Turn Order: Roll 1d6 + Attack Speed (+Prep Initiative bonus)
+  // Determine Turn Order: Pure 1d6 Roll (+Prep Initiative bonus) — uniform pace for all heroes
   const getPrepInitBonus = (prepId?: string | null) =>
     prepId === 'shadowblade_quickstep' ? 2 : prepId === 'warden_hunters_focus' ? 1 : 0;
   const leftDice = 1 + Math.floor(Math.random() * 6);
   const rightDice = 1 + Math.floor(Math.random() * 6);
   const leftPrepBonus = getPrepInitBonus(fighters.left.snap.prepSkillId);
   const rightPrepBonus = getPrepInitBonus(fighters.right.snap.prepSkillId);
-  const leftTotal = leftDice + fighters.left.snap.spd + leftPrepBonus;
-  const rightTotal = rightDice + fighters.right.snap.spd + rightPrepBonus;
+  const leftTotal = leftDice + leftPrepBonus;
+  const rightTotal = rightDice + rightPrepBonus;
 
   const firstSide: 'left' | 'right' =
     rightTotal > leftTotal
       ? 'right'
       : leftTotal > rightTotal
         ? 'left'
-        : fighters.right.snap.spd > fighters.left.snap.spd
+        : fighters.right.snap.atk > fighters.left.snap.atk
           ? 'right'
-          : fighters.left.snap.spd > fighters.right.snap.spd
-            ? 'left'
-            : fighters.right.snap.atk > fighters.left.snap.atk
-              ? 'right'
-              : 'left';
+          : 'left';
   const secondSide: 'left' | 'right' = firstSide === 'left' ? 'right' : 'left';
   const turnOrder: ['left' | 'right', 'left' | 'right'] = [firstSide, secondSide];
 
   const initiative: CombatInitiativeInfo = {
     leftDice,
-    leftSpd: fighters.left.snap.spd,
+    leftSpd: 0,
     leftPrepBonus,
     leftTotal,
     rightDice,
-    rightSpd: fighters.right.snap.spd,
+    rightSpd: 0,
     rightPrepBonus,
     rightTotal,
     firstSide,
@@ -726,6 +834,86 @@ export function simulateCombat(params: {
           });
         }
       }
+      // Minstrel Path & Passive: Ballad of Evasion (deterministic rhythmic Dodge + Performance Encore + Riposte)
+      const minstrelTier = target.pathTiers.Minstrel;
+      const minstrelPassRank = getRank(target, 'minstrel_passive');
+      if ((minstrelTier > 0 || minstrelPassRank > 0) && remaining > 0) {
+        target.minstrelDodgeHits += 1;
+        const tierInterval = minstrelTier >= 4 ? 2 : minstrelTier >= 2 ? 3 : minstrelTier >= 1 ? 4 : 99;
+        const passInterval = minstrelPassRank >= 3 ? 2 : minstrelPassRank > 0 ? 3 : 99;
+        const dodgeInterval = Math.min(tierInterval, passInterval);
+        if (target.minstrelDodgeHits % dodgeInterval === 0) {
+          const encoreGain = target.synergyIds.has('syn_minstrel') ? 2 : 1;
+          target.performanceStacks = Math.min(8, target.performanceStacks + encoreGain);
+          const nimbleRank = getRank(target, 'minstrel_nimble_footwork');
+          let dodgeShd = target.synergyIds.has('syn_minstrel') ? gainShield(target, 14) : 0;
+          let dodgeHeal = 0;
+          const opp = target.side === 'left' ? fighters.right : fighters.left;
+          if (nimbleRank > 0) {
+            dodgeHeal += applyHealToTarget(target, [0, 18, 30, 44][nimbleRank] ?? 18, opp).healed;
+            dodgeShd += gainShield(target, [0, 14, 24, 36][nimbleRank] ?? 14);
+          }
+          const fullDodge = minstrelTier >= 2 || minstrelPassRank > 0;
+          const evadedAmt = fullDodge ? remaining : Math.round(remaining * 0.65);
+          remaining = Math.max(0, remaining - evadedAmt);
+          events.push({
+            timeMs: nextTime(180),
+            turnNumber: turn,
+            actorSide: target.side,
+            targetSide: target.side,
+            type: 'combo',
+            damage: 0,
+            healGained: dodgeHeal || undefined,
+            shieldGained: dodgeShd || undefined,
+            fxTag: 'shadow',
+            skillLabel: `Ballad Dodge (Encore x${target.performanceStacks})`,
+            ...snapState(),
+            note: `DODGE! ${target.snap.name} sidesteps ${evadedAmt} dmg & gains +${encoreGain} Encore${
+              dodgeHeal ? ` (+${dodgeHeal} HP)` : ''
+            }${dodgeShd ? ` (+${dodgeShd} Shd)` : ''}!`,
+          });
+          if ((minstrelTier >= 3 || minstrelPassRank > 0) && source && source.hp > 0) {
+            const tierRiposte = minstrelTier >= 4 ? 44 : minstrelTier >= 3 ? 26 : 0;
+            const passRiposte = [0, 20, 34, 52][minstrelPassRank] ?? 0;
+            const riposteDmg = scaleTrueDmg(
+              Math.max(tierRiposte, passRiposte),
+              target.flatMatchupBonus
+            );
+            applyDamageToTarget(source, riposteDmg, target, 'skillDmg', turn, false);
+            events.push({
+              timeMs: nextTime(180),
+              turnNumber: turn,
+              actorSide: target.side,
+              targetSide: source.side,
+              type: 'combo',
+              damage: riposteDmg,
+              fxTag: 'executioner',
+              skillLabel: 'Melodic Riposte',
+              ...snapState(),
+              note: `RIPOSTE! ${target.snap.name}'s Ballad counter-strikes ${source.snap.name} for ${riposteDmg} dmg!`,
+            });
+          }
+          if (target.synergyIds.has('combo_masquerade_blade') && source && source.hp > 0) {
+            const chordDmg = scaleTrueDmg(22, target.flatMatchupBonus);
+            applyDamageToTarget(source, chordDmg, target, 'skillDmg', turn, false);
+            events.push({
+              timeMs: nextTime(170),
+              turnNumber: turn,
+              actorSide: target.side,
+              targetSide: source.side,
+              type: 'combo',
+              damage: chordDmg,
+              fxTag: 'shadow',
+              skillLabel: 'Combo: Masquerade Blade',
+              ...snapState(),
+              note: `COMBO! Masquerade Blade slices ${source.snap.name} for +${chordDmg} true Shadow Chord!`,
+            });
+          }
+          if (source && source.hp > 0) {
+            triggerGildedLute(target, source, turn, 'Dodge');
+          }
+        }
+      }
     }
     if (source && category && remaining > 0) {
       source.stats[category] += remaining;
@@ -767,9 +955,137 @@ export function simulateCombat(params: {
       });
     }
 
+    // Bloodbath Passive: Vital Titan (once per battle below half HP: heal, +ATK all duel & instant Fury Strike)
+    const vsRank = getRank(target, 'bloodbath_vital_surge');
+    if (
+      vsRank > 0 &&
+      !target.vitalSurgeUsed &&
+      target.hp > 0 &&
+      target.hp < Math.round(target.snap.maxHp / 2)
+    ) {
+      target.vitalSurgeUsed = true;
+      const opp = target.side === 'left' ? fighters.right : fighters.left;
+      const vsHeal = applyHealToTarget(target, [0, 45, 75, 115][vsRank] ?? 45, opp).healed;
+      const vsAtk = [0, 10, 16, 24][vsRank] ?? 10;
+      target.bonusAtk += vsAtk;
+      const furyHit =
+        opp.hp > 0
+          ? calcFlatMitigatedDamage(
+              getCurrentAtk(target) + ([0, 18, 30, 46][vsRank] ?? 18),
+              getCurrentDef(opp),
+              8,
+              target.flatMatchupBonus
+            )
+          : 0;
+      if (furyHit > 0) {
+        applyDamageToTarget(opp, furyHit, target, 'skillDmg', turn, false);
+      }
+      events.push({
+        timeMs: nextTime(230),
+        turnNumber: turn,
+        actorSide: target.side,
+        targetSide: furyHit > 0 ? opp.side : target.side,
+        type: 'combo',
+        damage: furyHit,
+        healGained: vsHeal || undefined,
+        fxTag: 'executioner',
+        skillLabel: 'Passive: Vital Titan',
+        ...snapState(),
+        note: `BLOOD SURGE! ${target.snap.name}'s Vital Titan triggers (+${vsHeal} HP, +${vsAtk} ATK & ${furyHit} Fury dmg)!`,
+      });
+    }
+
+    // Explosion Passive: Survival Instinct (once per duel below 50% HP: huge Shield & ULT surge!)
+    const siRank = getRank(target, 'explosion_crimson_bunker');
+    if (
+      siRank > 0 &&
+      !target.survivalInstinctUsed &&
+      target.hp > 0 &&
+      target.hp < Math.round(target.snap.maxHp / 2)
+    ) {
+      target.survivalInstinctUsed = true;
+      const siShd = gainShield(target, [0, 40, 65, 95][siRank] ?? 40);
+      const siUlt = [0, 20, 30, 40][siRank] ?? 20;
+      addUlt(target, siUlt, true);
+      events.push({
+        timeMs: nextTime(220),
+        turnNumber: turn,
+        actorSide: target.side,
+        targetSide: target.side,
+        type: 'combo',
+        damage: 0,
+        shieldGained: siShd,
+        fxTag: 'fire',
+        skillLabel: 'Passive: Survival Instinct',
+        ...snapState(),
+        note: `SURVIVAL INSTINCT! ${target.snap.name} surges +${siShd} Shield & +${siUlt} ULT Mana!`,
+      });
+    }
+
+    // Explosion Passive: Survival Instinct (once per duel below 50% HP: huge Shield & ULT surge!)
+    const siRank = getRank(target, 'explosion_crimson_bunker');
+    if (
+      siRank > 0 &&
+      !target.survivalInstinctUsed &&
+      target.hp > 0 &&
+      target.hp < Math.round(target.snap.maxHp / 2)
+    ) {
+      target.survivalInstinctUsed = true;
+      const siShd = gainShield(target, [0, 40, 65, 95][siRank] ?? 40);
+      const siUlt = [0, 20, 30, 40][siRank] ?? 20;
+      addUlt(target, siUlt, true);
+      events.push({
+        timeMs: nextTime(220),
+        turnNumber: turn,
+        actorSide: target.side,
+        targetSide: target.side,
+        type: 'combo',
+        damage: 0,
+        shieldGained: siShd,
+        fxTag: 'fire',
+        skillLabel: 'Passive: Survival Instinct',
+        ...snapState(),
+        note: `SURVIVAL INSTINCT! ${target.snap.name} surges +${siShd} Shield & +${siUlt} ULT Mana!`,
+      });
+    }
+
     if (allowShieldBreakTrigger && hadShield && target.shield === 0 && target.hp > 0 && source) {
       triggerVengeanceHammer(target, source, turn, 'Shield Break');
     }
+  }
+
+  function triggerGildedLute(
+    actor: FighterRuntime,
+    defender: FighterRuntime,
+    turn: number,
+    reason: 'Crit' | 'Dodge'
+  ) {
+    if (actor.hp <= 0 || defender.hp <= 0) return;
+    const lutes = getRelicsByTrigger(actor, 'gilded_lute');
+    if (lutes.length === 0) return;
+    let totalChord = 0;
+    let totalShd = 0;
+    for (const rel of lutes) {
+      const vals = getRelicTriggerValues('gilded_lute', rel.rarity, rel.upgradeLevel);
+      totalChord += scaleTrueDmg(vals.primary, actor.flatMatchupBonus);
+      totalShd += vals.secondary;
+    }
+    const gainedShd = gainShield(actor, totalShd);
+    actor.stats.relicProcs += lutes.length;
+    applyDamageToTarget(defender, totalChord, actor, 'relicDmg', turn, false);
+    events.push({
+      timeMs: nextTime(190),
+      turnNumber: turn,
+      actorSide: actor.side,
+      targetSide: defender.side,
+      type: 'relic',
+      damage: totalChord,
+      shieldGained: gainedShd || undefined,
+      fxTag: 'relic_trigger',
+      skillLabel: `Relic: Gilded Lute (${reason})`,
+      ...snapState(),
+      note: `RELIC! ${actor.snap.name}'s Gilded Lute strikes a chord for ${totalChord} true dmg & +${gainedShd} Shield!`,
+    });
   }
 
   function triggerAetherScepter(actor: FighterRuntime, defender: FighterRuntime, turn: number) {
@@ -811,11 +1127,39 @@ export function simulateCombat(params: {
 
     const def = COMPANION_CATALOG[comp.id];
     const rngPassRank = getRank(actor, 'ranger_passive');
+    const bmPassRank = getRank(actor, 'beastmaster_passive');
+    const bmHideRank = getRank(actor, 'beastmaster_thick_hide');
     const rngTier = actor.pathTiers.Ranger;
-    const hasPackSov = actor.synergyIds.has('syn_ranger');
+    const bmTier = actor.pathTiers.Beastmaster;
+    const hasPackSov = actor.synergyIds.has('syn_ranger') || actor.synergyIds.has('syn_beastmaster');
     const effRank = comp.rank + (hasPackSov ? 1 : 0);
-    const bmFlatBonus = rngPassRank * 10 + flatPowerBonus;
-    const tierFlatBonus = [0, 12, 24, 40, 64][rngTier];
+
+    // Trigger Relic: Primal Totem (empowers Companion with flat Pack Power & grants Hero Shield)
+    const totems = getRelicsByTrigger(actor, 'primal_totem');
+    let totemPower = 0;
+    let totemShield = 0;
+    for (const rel of totems) {
+      const vals = getRelicTriggerValues('primal_totem', rel.rarity, rel.upgradeLevel);
+      totemPower += vals.primary;
+      totemShield += vals.secondary;
+    }
+
+    const savageEnraged =
+      actor.synergyIds.has('combo_savage_pack') &&
+      actor.hp <= Math.round(actor.snap.maxHp * 0.6);
+
+    const bmFlatBonus =
+      ([0, 18, 32, 50][bmPassRank] ?? 0) +
+      actor.packPowerBonus +
+      totemPower +
+      flatPowerBonus +
+      (actor.synergyIds.has('syn_ranger') ? 15 : 0) +
+      (actor.synergyIds.has('syn_beastmaster') ? 24 : 0) +
+      (actor.synergyIds.has('combo_explosive_escort') ? 24 : 0) +
+      (actor.synergyIds.has('combo_explosive_escort') ? 24 : 0) +
+      (savageEnraged ? 28 : 0);
+    const tierFlatBonus =
+      [0, 10, 18, 30, 46][rngTier] + [0, 16, 32, 54, 86][bmTier];
     const predatorBonus =
       actor.synergyIds.has('combo_predators_mark') && defender.predatorMarked ? 24 : 0;
     if (predatorBonus > 0) defender.predatorMarked = false;
@@ -826,7 +1170,7 @@ export function simulateCombat(params: {
     const guardianArmorBonus = actor.synergyIds.has('combo_guardian_pack')
       ? getCurrentDef(actor)
       : 0;
-    const ignoreArmorFlat = hasPackSov || rngTier >= 4 ? 12 : 4;
+    const ignoreArmorFlat = bmTier >= 4 ? 14 : hasPackSov || rngTier >= 4 ? 12 : 4;
     const compName = actor.isSpiritWolf ? 'Spirit Wolf' : def.name;
     const label = customLabel ?? `${compName} R${effRank}`;
 
@@ -892,7 +1236,7 @@ export function simulateCombat(params: {
         defender
       ).healed;
       const ultGain = addUlt(actor, 10);
-      if (rngPassRank > 0 || hasPackSov || rngTier > 0) {
+      if (rngPassRank > 0 || bmPassRank > 0 || hasPackSov || rngTier > 0 || bmTier > 0) {
         dmg = scaleTrueDmg(
           14 + effRank * 8 + tierFlatBonus + Math.max(0, bmFlatBonus),
           actor.flatMatchupBonus
@@ -903,8 +1247,64 @@ export function simulateCombat(params: {
       note = `${label} restores +${healGained} HP${ultGain > 0 ? ` & +${ultGain} ULT` : ''}${dmg ? ` (${dmg} radiant dmg)` : ''}`;
     }
 
-    if ((hasPackSov || rngTier >= 3) && dmg > 0) {
-      healGained += applyHealToTarget(actor, 16, defender).healed;
+    if (bmHideRank > 0) {
+      const hideShd = gainShield(actor, [0, 16, 26, 40][bmHideRank] ?? 16);
+      const hideHeal = applyHealToTarget(actor, [0, 12, 20, 30][bmHideRank] ?? 12, defender).healed;
+      shieldGained += hideShd;
+      healGained += hideHeal;
+      note += ` · Primal Fortitude (+${hideShd} Shd, +${hideHeal} HP)`;
+    }
+    if ((hasPackSov || bmTier >= 3) && dmg > 0) {
+      const packHeal = bmTier >= 4 ? 36 : bmTier >= 3 ? 22 : actor.synergyIds.has('syn_beastmaster') ? 20 : 16;
+      healGained += applyHealToTarget(actor, packHeal, defender).healed;
+    }
+    if (actor.synergyIds.has('combo_wild_barrage') && dmg > 0) {
+      defender.shreddedDef += 2;
+      note += ' · Wildland Barrage (-2 ARM)';
+    }
+    if (savageEnraged) {
+      const savHeal = applyHealToTarget(actor, 16, defender).healed;
+      healGained += savHeal;
+      note += ` · Bloodfang Pack (+${savHeal} HP)`;
+    }
+    if (actor.pathTiers.Explosion >= 2 || actor.synergyIds.has('syn_explosion')) {
+      shieldGained += gainShield(actor, 20);
+    }
+    const exPassCompRank = getRank(actor, 'explosion_passive');
+    if (exPassCompRank > 0) {
+      shieldGained += gainShield(actor, [0, 14, 22, 32][exPassCompRank] ?? 14);
+    }
+    const exFamPactRank = getRank(actor, 'explosion_familiar_pact');
+    if (exFamPactRank > 0) {
+      const pactUlt = [0, 8, 13, 18][exFamPactRank] ?? 8;
+      const pactShd = gainShield(actor, [0, 14, 22, 32][exFamPactRank] ?? 14);
+      addUlt(actor, pactUlt, true);
+      actor.chantStacks = Math.min(10, actor.chantStacks + 1);
+      shieldGained += pactShd;
+      note += ` · Chomusuke Pact (+${pactUlt} ULT, +1 Chant)`;
+    }
+    if (actor.synergyIds.has('combo_explosive_escort')) {
+      addUlt(actor, 10, true);
+      shieldGained += gainShield(actor, 20);
+      note += ' · Explosive Escort (+10 ULT, +20 Shd)';
+    }
+    const exPassCompRank = getRank(actor, 'explosion_passive');
+    if (exPassCompRank > 0) {
+      shieldGained += gainShield(actor, [0, 14, 22, 32][exPassCompRank] ?? 14);
+    }
+    const exFamPactRank = getRank(actor, 'explosion_familiar_pact');
+    if (exFamPactRank > 0) {
+      const pactUlt = [0, 8, 13, 18][exFamPactRank] ?? 8;
+      const pactShd = gainShield(actor, [0, 14, 22, 32][exFamPactRank] ?? 14);
+      addUlt(actor, pactUlt, true);
+      actor.chantStacks = Math.min(10, actor.chantStacks + 1);
+      shieldGained += pactShd;
+      note += ` · Chomusuke Pact (+${pactUlt} ULT, +1 Chant)`;
+    }
+    if (actor.synergyIds.has('combo_explosive_escort')) {
+      addUlt(actor, 10, true);
+      shieldGained += gainShield(actor, 20);
+      note += ' · Explosive Escort (+10 ULT, +20 Shd)';
     }
     if (actor.synergyIds.has('combo_guardian_pack')) {
       shieldGained += gainShield(actor, 18);
@@ -917,6 +1317,11 @@ export function simulateCombat(params: {
     }
     if (actor.synergyIds.has('combo_relic_bound_familiar') && relicBonus > 0) {
       fxTag = 'relic_bound_familiar';
+    }
+    if (totems.length > 0) {
+      shieldGained += gainShield(actor, totemShield);
+      actor.stats.relicProcs += totems.length;
+      note += ` · Primal Totem (+${totemPower} Pwr, +${totemShield} Shd)`;
     }
 
     const packAegisRelics = getRelicsByTrigger(actor, 'packleader_aegis');
@@ -1056,6 +1461,53 @@ export function simulateCombat(params: {
       }
     }
 
+    // Minstrel Passive: Virtuoso Tempo (+1 Encore & true chord dmg on Crit)
+    const vtRank = getRank(actor, 'minstrel_virtuoso_tempo');
+    if (vtRank > 0 && defender.hp > 0) {
+      actor.performanceStacks = Math.min(8, actor.performanceStacks + 1);
+      const chordDmg = scaleTrueDmg([0, 14, 24, 36][vtRank] ?? 14, actor.flatMatchupBonus);
+      applyDamageToTarget(defender, chordDmg, actor, 'skillDmg', turn, true);
+      events.push({
+        timeMs: nextTime(180),
+        turnNumber: turn,
+        actorSide: actor.side,
+        targetSide: defender.side,
+        type: 'combo',
+        damage: chordDmg,
+        fxTag: 'radiant',
+        skillLabel: `Passive: Virtuoso Tempo (Encore x${actor.performanceStacks})`,
+        ...snapState(),
+        note: `PASSIVE! Virtuoso Tempo chimes for +${chordDmg} true chord dmg & +1 Encore!`,
+      });
+    }
+
+    // Ranger Passive: Eagle Eye (restore +14/+22/+34 HP on Crit; armor-pierce applied directly in critArmorIgnore)
+    const eeRank = getRank(actor, 'ranger_eagle_eye');
+    if (eeRank > 0 && actor.hp > 0) {
+      const eeHeal = applyHealToTarget(actor, [0, 14, 22, 34][eeRank] ?? 14, defender).healed;
+      if (eeHeal > 0) {
+        events.push({
+          timeMs: nextTime(160),
+          turnNumber: turn,
+          actorSide: actor.side,
+          targetSide: actor.side,
+          type: 'combo',
+          damage: 0,
+          healGained: eeHeal,
+          fxTag: 'heal',
+          skillLabel: 'Passive: Eagle Eye',
+          ...snapState(),
+          note: `PASSIVE! ${actor.snap.name}'s Eagle Eye restores +${eeHeal} HP on Crit!`,
+        });
+      }
+    }
+
+    if (actor.synergyIds.has('combo_masquerade_blade')) {
+      actor.performanceStacks = Math.min(8, actor.performanceStacks + 1);
+    }
+
+    triggerGildedLute(actor, defender, turn, 'Crit');
+
     const coins = getRelicsByTrigger(actor, 'executioners_coin');
     if (coins.length > 0 && defender.hp > 0) {
       let totalBurst = 0;
@@ -1185,6 +1637,31 @@ export function simulateCombat(params: {
       if (attacker.hp <= 0) return;
     }
 
+    // Witch Passive: Malefic Hex backlash (Hexed foes striking you suffer true backlash & stir +1 Brew)
+    const mhRank = getRank(victim, 'witch_malefic_hex');
+    if (
+      mhRank > 0 &&
+      (attacker.hexedAtkPenalty > 0 || attacker.hexedDefPenalty > 0) &&
+      attacker.hp > 0
+    ) {
+      const hexBacklash = scaleTrueDmg([0, 12, 20, 32][mhRank] ?? 12, victim.flatMatchupBonus);
+      victim.brewStacks = Math.min(8, victim.brewStacks + 1);
+      applyDamageToTarget(attacker, hexBacklash, victim, 'dotDmg', turn, false);
+      events.push({
+        timeMs: nextTime(180),
+        turnNumber: turn,
+        actorSide: victim.side,
+        targetSide: attacker.side,
+        type: 'combo',
+        damage: hexBacklash,
+        fxTag: 'occultist',
+        skillLabel: 'Passive: Malefic Hex',
+        ...snapState(),
+        note: `HEX BACKLASH! ${attacker.snap.name} takes ${hexBacklash} true dmg & stirs +1 Brew (${victim.brewStacks})!`,
+      });
+      if (attacker.hp <= 0) return;
+    }
+
     const prepThornBonus = victim.prepThornReady ? 20 : 0;
     if (victim.prepThornReady) victim.prepThornReady = false;
 
@@ -1257,9 +1734,13 @@ export function simulateCombat(params: {
     }
     if ((warRank > 0 || warTier > 0) && victim.synergyIds.has('combo_cursed_iron')) {
       addCurse(attacker, victim, 1);
-      healGained = applyHealToTarget(victim, 12, attacker).healed;
+      healGained += applyHealToTarget(victim, 12, attacker).healed;
       fxTag = 'cursed_iron';
       label = 'Combo: Cursed Iron';
+    }
+    if ((warRank > 0 || warTier > 0) && victim.synergyIds.has('combo_crimson_bulwark')) {
+      healGained += applyHealToTarget(victim, 12, attacker).healed;
+      label = 'Combo: Bloodbound Juggernaut';
     }
 
     if (bulwarks.length > 0) {
@@ -1397,7 +1878,62 @@ export function simulateCombat(params: {
         addCurse(defender, actor, 2);
         break;
       }
+
+      // ---- MEGUMIN (EXPLOSION!) ----
+      case 'megumin_explosion': {
+        if (defender.shield > 0) defender.shield = 0;
+        baseDmg = scaleTrueDmg(125 + curAtk * 2 + actor.chantStacks * 18, actor.flatMatchupBonus);
+        break;
+      }
+      case 'megumin_crimson_nova': {
+        baseDmg = scaleTrueDmg(105 + curAtk * 2 + actor.chantStacks * 14, actor.flatMatchupBonus);
+        defender.shreddedDef += 6;
+        shieldGained = gainShield(actor, 55);
+        break;
+      }
+      case 'megumin_bakuretsu_finale': {
+        if (defender.shield > 0) defender.shield = 0;
+        baseDmg = scaleTrueDmg(145 + curAtk * 2 + actor.chantStacks * 22, actor.flatMatchupBonus);
+        break;
+      }
     }
+
+    const isMeguminExplosion =
+      ultimateId === 'megumin_explosion' ||
+      ultimateId === 'megumin_crimson_nova' ||
+      ultimateId === 'megumin_bakuretsu_finale';
+
+    // Explosion Path (Crimson Chant) + Art of Explosion + Chant Stacks + Crimson Staff + Cataclysm Savant
+    const exTier = actor.pathTiers.Explosion;
+    const exPassRank = getRank(actor, 'explosion_passive');
+    const chantsUsed = actor.chantStacks;
+    if (baseDmg > 0) {
+      let exMult =
+        [1, 1.35, 1.7, 2.15, 2.75][exTier] +
+        (actor.synergyIds.has('syn_explosion') ? 0.4 : 0) +
+        ([0, 0.25, 0.45, 0.7][exPassRank] ?? 0) +
+        chantsUsed * 0.1;
+      if (exMult > 1) {
+        baseDmg = Math.round(baseDmg * exMult);
+      }
+      if (exTier >= 4 && defender.shield > 0) {
+        defender.shield = 0;
+      }
+      if (actor.synergyIds.has('combo_cataclysm_savant')) {
+        const relicCount = actor.snap.equippedRelicCount ?? actor.relics.length;
+        baseDmg += relicCount * 18;
+      }
+      const staves = getRelicsByTrigger(actor, 'crimson_staff');
+      if (staves.length > 0) {
+        let staffBonus = 0;
+        for (const rel of staves) {
+          staffBonus += getRelicTriggerValues('crimson_staff', rel.rarity, rel.upgradeLevel).secondary;
+        }
+        baseDmg += staffBonus;
+        actor.stats.relicProcs += staves.length;
+      }
+    }
+    actor.chantStacks = 0;
 
     const { finalDmg, bonusDmg } = applyCrimsonGuillotineBonus(actor, defender, baseDmg);
     if (baseDmg > 0) {
@@ -1411,15 +1947,23 @@ export function simulateCombat(params: {
       healGained = applyHealToTarget(actor, 40, defender).healed;
     }
 
+    if (isMeguminExplosion) {
+      actor.meguminExhaustedTurns = 2;
+    }
+
     const parts: string[] = [];
     if (finalDmg > 0) parts.push(`${finalDmg} dmg`);
+    if (chantsUsed > 0) parts.push(`Chant ×${chantsUsed}`);
     if (healGained > 0) parts.push(`+${healGained} HP`);
     if (shieldGained > 0) parts.push(`+${shieldGained} Shield`);
     if (isStampede) parts.push('2x Alpha Familiar Strikes');
-    note = `ULTIMATE! ${actor.snap.name} unleashes ${ultName} (${parts.join(', ')})!`;
+    if (isMeguminExplosion && defender.hp > 0) parts.push('Collapses Exhausted 2T!');
+    note = isMeguminExplosion
+      ? `EX-PLO-SION!!! ${actor.snap.name} detonates ${ultName} (${parts.join(', ')})!`
+      : `ULTIMATE! ${actor.snap.name} unleashes ${ultName} (${parts.join(', ')})!`;
 
     events.push({
-      timeMs: nextTime(520),
+      timeMs: nextTime(isMeguminExplosion ? 620 : 520),
       turnNumber: turn,
       actorSide: actor.side,
       targetSide: finalDmg > 0 ? defender.side : actor.side,
@@ -1438,6 +1982,9 @@ export function simulateCombat(params: {
       if (defender.hp > 0 && actor.hp > 0) {
         fireCompanionAction(actor, defender, turn, 14, `${ultName} (Strike 2)`);
       }
+    }
+    if (ultimateId === 'megumin_bakuretsu_finale' && defender.hp > 0 && actor.hp > 0) {
+      fireCompanionAction(actor, defender, turn, 24, 'Bakuretsu Familiar Finisher');
     }
 
     triggerAetherScepter(actor, defender, turn);
@@ -1613,6 +2160,32 @@ export function simulateCombat(params: {
         note = `PREP! ${actor.snap.name} seals ${prepDef.name} (+20 ULT, +6 Drain/hit).`;
         break;
       }
+
+      // ---- MEGUMIN ----
+      case 'megumin_crimson_chant': {
+        addUlt(actor, 28, true);
+        shieldGained = gainShield(actor, 30);
+        actor.chantStacks = Math.min(10, actor.chantStacks + 2);
+        fxTag = 'fire';
+        note = `PREP! ${actor.snap.name} begins ${prepDef.name} (+28 ULT, +${shieldGained} Shield, +2 Chant)!`;
+        break;
+      }
+      case 'megumin_chomusuke_guard': {
+        shieldGained = gainShield(actor, 50);
+        addUlt(actor, 20, true);
+        actor.packPowerBonus += 16;
+        fxTag = 'fire';
+        note = `PREP! ${actor.snap.name} summons ${prepDef.name} (+${shieldGained} Shield, +20 ULT, +16 Familiar Power)!`;
+        break;
+      }
+      case 'megumin_eyepatch_seal': {
+        actor.bonusUltRegen += 6;
+        shieldGained = gainShield(actor, 20);
+        actor.chantStacks = Math.min(10, actor.chantStacks + 4);
+        fxTag = 'ultimate';
+        note = `PREP! ${actor.snap.name} unseals the Eyepatch (+6 ULT/turn, +${shieldGained} Shield, +4 Chant)!`;
+        break;
+      }
     }
 
     events.push({
@@ -1686,23 +2259,50 @@ export function simulateCombat(params: {
     const forcedCrit =
       entry.cardId === 'guillotine_cut' ||
       entry.cardId === 'shadowblade_shadow_step' ||
-      entry.cardId === 'executioner_death_mark';
+      entry.cardId === 'executioner_death_mark' ||
+      entry.cardId === 'minstrel_crescendo_slash' ||
+      entry.cardId === 'minstrel_grand_finale';
     const canCrit =
       entry.cardId !== 'alpha_roar' &&
       entry.cardId !== 'warden_hunt_command' &&
       entry.cardId !== 'beastmaster_primal_stampede' &&
+      entry.cardId !== 'beastmaster_fang_command' &&
+      entry.cardId !== 'beastmaster_wild_mend' &&
+      entry.cardId !== 'beastmaster_behemoth_roar' &&
       entry.cardId !== 'warrior_war_cry' &&
-      entry.cardId !== 'warrior_stone_skin';
+      entry.cardId !== 'warrior_stone_skin' &&
+      entry.cardId !== 'bloodbath_undying_roar' &&
+      entry.cardId !== 'minstrel_phantom_waltz' &&
+      entry.cardId !== 'witch_bubbling_brew' &&
+      entry.cardId !== 'witch_wither_ward' &&
+      entry.cardId !== 'megumin_chant_verse' &&
+      entry.cardId !== 'megumin_familiar_shield' &&
+      entry.cardId !== 'explosion_mana_chant' &&
+      entry.cardId !== 'explosion_bodyguard_call' &&
+      entry.cardId !== 'explosion_bunker_ward' &&
+      entry.cardId !== 'explosion_familiar_rally' &&
+      entry.cardId !== 'explosion_apocalypse_rite';
     const isCrit = canCrit && (forcedCrit || consumeAttackCrit(actor));
     const heartseekerRank = getRank(actor, 'thief_heartseeker');
+    const minstrelCritBonus =
+      [0, 0, 0, 16, 32][actor.pathTiers.Minstrel] +
+      (actor.synergyIds.has('syn_minstrel') && actor.performanceStacks > 0 ? 20 : 0);
     const critFlatBonus = isCrit
       ? 18 +
         getOverflowCritDamage(getCurrentCrit(actor)) +
         (execPassRank > 0 ? 20 + (execPassRank - 1) * 12 : 0) +
         (heartseekerRank > 0 ? ([0, 18, 30, 46][heartseekerRank] ?? 18) : 0) +
-        (thiefTier >= 4 ? 28 : 0)
+        (thiefTier >= 4 ? 28 : 0) +
+        minstrelCritBonus
       : 0;
-    const critArmorIgnore = isCrit && (execPassRank > 0 || thiefTier >= 3) ? 10 : 0;
+    const rngPassRank = getRank(actor, 'ranger_passive');
+    const eeCritPierce = isCrit ? ([0, 10, 16, 24][getRank(actor, 'ranger_eagle_eye')] ?? 0) : 0;
+    const rangerPierce =
+      [0, 5, 9, 14, 20][actor.pathTiers.Ranger] +
+      ([0, 6, 10, 16][rngPassRank] ?? 0) +
+      (actor.synergyIds.has('syn_ranger') ? 10 : 0);
+    const critArmorIgnore =
+      (isCrit && (execPassRank > 0 || thiefTier >= 3) ? 10 : 0) + eeCritPierce + rangerPierce;
 
     let dmg = 0;
     let shieldGained = 0;
@@ -2105,19 +2705,19 @@ export function simulateCombat(params: {
       }
       case 'wild_shot': {
         const raw = [18, 28, 40, 54][idx] + halfAtk + critFlatBonus;
-        const baseHit = calcFlatMitigatedDamage(raw, enemyArmor, 6 + critArmorIgnore, actor.flatMatchupBonus);
+        const baseHit = calcFlatMitigatedDamage(raw, enemyArmor, 8 + critArmorIgnore, actor.flatMatchupBonus);
         const { finalDmg, bonusDmg } = applyCrimsonGuillotineBonus(actor, defender, baseHit);
         dmg = finalDmg;
         applyDamageToTarget(defender, baseHit, actor, 'skillDmg', turn, true);
         if (bonusDmg > 0) applyDamageToTarget(defender, bonusDmg, null, null, turn, true);
         healGained = applyHealToTarget(
           actor,
-          [12, 20, 30, 42][idx] + (isAffinity ? 12 : 0),
+          [10, 16, 24, 34][idx] + (isAffinity ? 10 : 0),
           defender
         ).healed;
         applyLifestealAndOccult(dmg);
-        fxTag = 'beastmaster';
-        note = `${cardLabel}${isCrit ? ' CRIT' : ''}: ${dmg} dmg & +${healGained} HP — calls Familiar!`;
+        fxTag = 'flurry';
+        note = `${cardLabel}${isCrit ? ' CRIT' : ''}: Piercing arrow (${dmg} dmg) & +${healGained} HP — cues Spotter!`;
         break;
       }
       case 'alpha_roar': {
@@ -2331,6 +2931,523 @@ export function simulateCombat(params: {
         note = `${cardLabel}${isCrit ? ' CRIT' : ''}: 3 shadow strikes (${h1}+${h2}+${h3} = ${dmg} dmg) & +${shieldGained} Shd!`;
         break;
       }
+
+      // === 6 BLOODBATH PATH ACTIVE SKILLS ===
+      case 'bloodbath_rending_cleave': {
+        const enraged = actor.hp <= Math.round(actor.snap.maxHp * 0.6);
+        const enrageBonus = enraged ? [16, 26, 38, 52][idx] : 0;
+        const raw = [18, 28, 40, 54][idx] + curAtk + enrageBonus + warlordMightBonus + critFlatBonus;
+        const baseHit = calcFlatMitigatedDamage(raw, enemyArmor, 6 + critArmorIgnore, actor.flatMatchupBonus);
+        const { finalDmg, bonusDmg } = applyCrimsonGuillotineBonus(actor, defender, baseHit);
+        dmg = finalDmg;
+        applyDamageToTarget(defender, baseHit, actor, 'skillDmg', turn, true);
+        if (bonusDmg > 0) applyDamageToTarget(defender, bonusDmg, null, null, turn, true);
+        healGained = applyHealToTarget(actor, [8, 12, 18, 26][idx], defender).healed;
+        applyLifestealAndOccult(dmg);
+        fxTag = 'executioner';
+        note = `${cardLabel}${isCrit ? ' CRIT' : ''}: Cleaves for ${dmg} dmg${
+          enrageBonus > 0 ? ` (+${enrageBonus} Enrage!)` : ''
+        } & +${healGained} HP!`;
+        break;
+      }
+      case 'bloodbath_crimson_flurry': {
+        const enraged = actor.hp <= Math.round(actor.snap.maxHp * 0.6);
+        const hits = enraged ? 3 : 2;
+        const perHit = [12, 18, 26, 36][idx] + halfAtk + Math.round(warlordMightBonus / hits);
+        const hitVals: number[] = [];
+        for (let h = 0; h < hits; h++) {
+          const extra = h === hits - 1 ? critFlatBonus : 0;
+          hitVals.push(
+            calcFlatMitigatedDamage(perHit + extra, enemyArmor, 4 + critArmorIgnore, actor.flatMatchupBonus)
+          );
+        }
+        const rawTotal = hitVals.reduce((a, b) => a + b, 0);
+        const { finalDmg, bonusDmg } = applyCrimsonGuillotineBonus(actor, defender, rawTotal);
+        dmg = finalDmg;
+        applyDamageToTarget(defender, rawTotal, actor, 'skillDmg', turn, true);
+        if (bonusDmg > 0) applyDamageToTarget(defender, bonusDmg, null, null, turn, true);
+        applyLifestealAndOccult(dmg);
+        fxTag = 'flurry';
+        note = `${cardLabel}${isCrit ? ' CRIT' : ''}: ${hits} crimson strikes (${hitVals.join('+')} = ${dmg} dmg)!`;
+        break;
+      }
+      case 'bloodbath_blood_sacrifice': {
+        const paid = Math.min(15, Math.max(0, actor.hp - 1));
+        actor.hp = Math.max(1, actor.hp - paid);
+        const atkBoost = [8, 12, 18, 24][idx];
+        actor.bonusAtk += atkBoost;
+        const updatedAtk = getCurrentAtk(actor);
+        const raw = [28, 42, 58, 78][idx] + updatedAtk + warlordMightBonus + critFlatBonus;
+        const baseHit = calcFlatMitigatedDamage(raw, enemyArmor, 10 + critArmorIgnore, actor.flatMatchupBonus);
+        const { finalDmg, bonusDmg } = applyCrimsonGuillotineBonus(actor, defender, baseHit);
+        dmg = finalDmg;
+        applyDamageToTarget(defender, baseHit, actor, 'skillDmg', turn, true);
+        if (bonusDmg > 0) applyDamageToTarget(defender, bonusDmg, null, null, turn, true);
+        applyLifestealAndOccult(dmg);
+        fxTag = 'executioner';
+        note = `${cardLabel}${isCrit ? ' CRIT' : ''}: Paid ${paid} HP for +${atkBoost} ATK & slammed for ${dmg} piercing dmg!`;
+        break;
+      }
+      case 'bloodbath_savage_rampage': {
+        const perHit = [18, 28, 40, 54][idx] + halfAtk + Math.round(warlordMightBonus / 2);
+        const h1 = calcFlatMitigatedDamage(perHit, enemyArmor, 8 + critArmorIgnore, actor.flatMatchupBonus);
+        const h2 = calcFlatMitigatedDamage(
+          perHit + critFlatBonus,
+          enemyArmor,
+          8 + critArmorIgnore,
+          actor.flatMatchupBonus
+        );
+        const { finalDmg, bonusDmg } = applyCrimsonGuillotineBonus(actor, defender, h1 + h2);
+        dmg = finalDmg;
+        const shred = [2, 3, 4, 5][idx];
+        defender.shreddedDef += shred;
+        applyDamageToTarget(defender, h1 + h2, actor, 'skillDmg', turn, true);
+        if (bonusDmg > 0) applyDamageToTarget(defender, bonusDmg, null, null, turn, true);
+        applyLifestealAndOccult(dmg);
+        fxTag = 'steel';
+        note = `${cardLabel}${isCrit ? ' CRIT' : ''}: 2 savage cleaves (${h1}+${h2} = ${dmg} dmg) & -${shred} Armor!`;
+        break;
+      }
+      case 'bloodbath_undying_roar': {
+        const isLow = actor.hp <= Math.round(actor.snap.maxHp / 2);
+        const healAmt = [32, 48, 66, 88][idx] + (isLow ? [24, 36, 50, 68][idx] : 0);
+        healGained = applyHealToTarget(actor, healAmt, defender).healed;
+        shieldGained = gainShield(actor, [24, 36, 50, 66][idx]);
+        fxTag = 'heal';
+        note = `${cardLabel}: Undying Roar restores +${healGained} HP${isLow ? ' (Low-HP Surge!)' : ''} & +${shieldGained} Shd!`;
+        break;
+      }
+      case 'bloodbath_berserker_cataclysm': {
+        const missingPct = Math.max(0, 1 - actor.hp / Math.max(1, actor.snap.maxHp));
+        const missingTiers = Math.min(4, Math.floor(missingPct / 0.2));
+        const furyExtra = missingTiers * [12, 18, 26, 36][idx];
+        const perHit = [20, 30, 42, 58][idx] + halfAtk + Math.round((furyExtra + warlordMightBonus) / 3);
+        const h1 = calcFlatMitigatedDamage(perHit, enemyArmor, 10 + critArmorIgnore, actor.flatMatchupBonus);
+        const h2 = calcFlatMitigatedDamage(perHit, enemyArmor, 10 + critArmorIgnore, actor.flatMatchupBonus);
+        const h3 = calcFlatMitigatedDamage(
+          perHit + critFlatBonus,
+          enemyArmor,
+          10 + critArmorIgnore,
+          actor.flatMatchupBonus
+        );
+        const { finalDmg, bonusDmg } = applyCrimsonGuillotineBonus(actor, defender, h1 + h2 + h3);
+        dmg = finalDmg;
+        applyDamageToTarget(defender, h1 + h2 + h3, actor, 'skillDmg', turn, true);
+        if (bonusDmg > 0) applyDamageToTarget(defender, bonusDmg, null, null, turn, true);
+        applyLifestealAndOccult(dmg);
+        fxTag = 'executioner';
+        note = `${cardLabel}${isCrit ? ' CRIT' : ''}: Cataclysm 3x (${h1}+${h2}+${h3} = ${dmg} dmg${
+          furyExtra > 0 ? `, +${furyExtra} Fury!` : ''
+        })!`;
+        break;
+      }
+
+      // === 6 MINSTREL PATH ACTIVE SKILLS ===
+      case 'minstrel_flourish': {
+        actor.performanceStacks = Math.min(8, actor.performanceStacks + 1);
+        const raw = [18, 28, 40, 54][idx] + getCurrentAtk(actor) + warlordMightBonus + critFlatBonus;
+        const baseHit = calcFlatMitigatedDamage(raw, enemyArmor, 6 + critArmorIgnore, actor.flatMatchupBonus);
+        const { finalDmg, bonusDmg } = applyCrimsonGuillotineBonus(actor, defender, baseHit);
+        dmg = finalDmg;
+        applyDamageToTarget(defender, baseHit, actor, 'skillDmg', turn, true);
+        if (bonusDmg > 0) applyDamageToTarget(defender, bonusDmg, null, null, turn, true);
+        applyLifestealAndOccult(dmg);
+        fxTag = 'radiant';
+        note = `${cardLabel}${isCrit ? ' CRIT' : ''}: Thrusts for ${dmg} dmg & +1 Encore (x${actor.performanceStacks})!`;
+        break;
+      }
+      case 'minstrel_feint_step': {
+        actor.performanceStacks = Math.min(8, actor.performanceStacks + 1);
+        shieldGained = gainShield(actor, [24, 36, 50, 66][idx]);
+        const raw = [14, 22, 32, 44][idx] + critFlatBonus;
+        dmg = calcFlatMitigatedDamage(raw, enemyArmor, 10 + critArmorIgnore, actor.flatMatchupBonus);
+        applyDamageToTarget(defender, dmg, actor, 'skillDmg', turn, true);
+        applyLifestealAndOccult(dmg);
+        fxTag = 'shadow';
+        note = `${cardLabel}${isCrit ? ' CRIT' : ''}: +${shieldGained} Shield, +1 Encore & ${dmg} piercing dmg!`;
+        break;
+      }
+      case 'minstrel_crescendo_slash': {
+        const encoreBonus = actor.performanceStacks * [12, 18, 26, 36][idx];
+        const raw = [24, 36, 50, 68][idx] + curAtk + encoreBonus + warlordMightBonus + critFlatBonus;
+        const baseHit = calcFlatMitigatedDamage(raw, enemyArmor, 10 + critArmorIgnore, actor.flatMatchupBonus);
+        const { finalDmg, bonusDmg } = applyCrimsonGuillotineBonus(actor, defender, baseHit);
+        dmg = finalDmg;
+        applyDamageToTarget(defender, baseHit, actor, 'skillDmg', turn, true);
+        if (bonusDmg > 0) applyDamageToTarget(defender, bonusDmg, null, null, turn, true);
+        applyLifestealAndOccult(dmg);
+        fxTag = 'executioner';
+        note = `${cardLabel} CRIT: Crescendo deals ${dmg} dmg${
+          encoreBonus > 0 ? ` (+${encoreBonus} Encore!)` : ''
+        }!`;
+        break;
+      }
+      case 'minstrel_ballad_of_blades': {
+        const critBoost = [1, 1, 2, 2][idx];
+        actor.bonusCrit += critBoost;
+        const perHit = [16, 24, 34, 46][idx] + halfAtk + Math.round(warlordMightBonus / 2);
+        const h1 = calcFlatMitigatedDamage(perHit, enemyArmor, 8 + critArmorIgnore, actor.flatMatchupBonus);
+        const h2 = calcFlatMitigatedDamage(
+          perHit + critFlatBonus,
+          enemyArmor,
+          8 + critArmorIgnore,
+          actor.flatMatchupBonus
+        );
+        const { finalDmg, bonusDmg } = applyCrimsonGuillotineBonus(actor, defender, h1 + h2);
+        dmg = finalDmg;
+        applyDamageToTarget(defender, h1 + h2, actor, 'skillDmg', turn, true);
+        if (bonusDmg > 0) applyDamageToTarget(defender, bonusDmg, null, null, turn, true);
+        applyLifestealAndOccult(dmg);
+        fxTag = 'flurry';
+        note = `${cardLabel}${isCrit ? ' CRIT' : ''}: 2 melodic strikes (${h1}+${h2} = ${dmg} dmg) & +${critBoost} CRIT!`;
+        break;
+      }
+      case 'minstrel_phantom_waltz': {
+        actor.performanceStacks = Math.min(8, actor.performanceStacks + 2);
+        shieldGained = gainShield(actor, [32, 48, 66, 88][idx]);
+        healGained = applyHealToTarget(actor, [14, 22, 32, 44][idx], defender).healed;
+        fxTag = 'radiant';
+        note = `${cardLabel}: +${shieldGained} Shield, +${healGained} HP & +2 Encore (x${actor.performanceStacks})!`;
+        break;
+      }
+      case 'minstrel_grand_finale': {
+        const encoreTrue = actor.performanceStacks * [16, 24, 34, 46][idx];
+        const perHit = [28, 42, 58, 78][idx] + halfAtk + Math.round(warlordMightBonus / 2);
+        const h1 = calcFlatMitigatedDamage(perHit, enemyArmor, 12 + critArmorIgnore, actor.flatMatchupBonus);
+        const h2 = calcFlatMitigatedDamage(
+          perHit + critFlatBonus,
+          enemyArmor,
+          12 + critArmorIgnore,
+          actor.flatMatchupBonus
+        );
+        const truePart = encoreTrue > 0 ? scaleTrueDmg(encoreTrue, 0) : 0;
+        const { finalDmg, bonusDmg } = applyCrimsonGuillotineBonus(actor, defender, h1 + h2 + truePart);
+        dmg = finalDmg;
+        applyDamageToTarget(defender, h1 + h2 + truePart, actor, 'skillDmg', turn, true);
+        if (bonusDmg > 0) applyDamageToTarget(defender, bonusDmg, null, null, turn, true);
+        applyLifestealAndOccult(dmg);
+        fxTag = 'ultimate';
+        note = `${cardLabel} CRIT: Grand Finale hits 2x (${h1}+${h2}${
+          truePart > 0 ? ` +${truePart} Encore` : ''
+        } = ${dmg} dmg)!`;
+        break;
+      }
+
+      // === EXPANDED RANGER PATH ACTIVE SKILLS ===
+      case 'ranger_twin_volley': {
+        const perHit = [14, 21, 30, 41][idx] + halfAtk + Math.round(warlordMightBonus / 2);
+        const h1 = calcFlatMitigatedDamage(perHit, enemyArmor, 6 + critArmorIgnore, actor.flatMatchupBonus);
+        const h2 = calcFlatMitigatedDamage(
+          perHit + critFlatBonus,
+          enemyArmor,
+          6 + critArmorIgnore,
+          actor.flatMatchupBonus
+        );
+        const { finalDmg, bonusDmg } = applyCrimsonGuillotineBonus(actor, defender, h1 + h2);
+        dmg = finalDmg;
+        applyDamageToTarget(defender, h1 + h2, actor, 'skillDmg', turn, true);
+        if (bonusDmg > 0) applyDamageToTarget(defender, bonusDmg, null, null, turn, true);
+        applyLifestealAndOccult(dmg);
+        fxTag = 'flurry';
+        note = `${cardLabel}${isCrit ? ' CRIT' : ''}: 2 rapid arrows (${h1}+${h2} = ${dmg} dmg)!`;
+        break;
+      }
+      case 'ranger_heartpiercer': {
+        actor.bonusCrit += 1;
+        const raw = [28, 42, 58, 78][idx] + curAtk + warlordMightBonus + critFlatBonus;
+        const baseHit = calcFlatMitigatedDamage(raw, enemyArmor, 16 + critArmorIgnore, actor.flatMatchupBonus);
+        const { finalDmg, bonusDmg } = applyCrimsonGuillotineBonus(actor, defender, baseHit);
+        dmg = finalDmg;
+        const shred = [2, 3, 4, 5][idx];
+        defender.shreddedDef += shred;
+        applyDamageToTarget(defender, baseHit, actor, 'skillDmg', turn, true);
+        if (bonusDmg > 0) applyDamageToTarget(defender, bonusDmg, null, null, turn, true);
+        applyLifestealAndOccult(dmg);
+        fxTag = 'executioner';
+        note = `${cardLabel}${isCrit ? ' CRIT' : ''}: Sniper bolt deals ${dmg} dmg (-${shred} Armor, +1 CRIT)!`;
+        break;
+      }
+      case 'ranger_deadeye_barrage': {
+        const perHit = [22, 32, 44, 60][idx] + halfAtk + Math.round(warlordMightBonus / 3);
+        const h1 = calcFlatMitigatedDamage(perHit, enemyArmor, 12 + critArmorIgnore, actor.flatMatchupBonus);
+        const h2 = calcFlatMitigatedDamage(perHit, enemyArmor, 12 + critArmorIgnore, actor.flatMatchupBonus);
+        const h3 = calcFlatMitigatedDamage(
+          perHit + critFlatBonus,
+          enemyArmor,
+          12 + critArmorIgnore,
+          actor.flatMatchupBonus
+        );
+        const sumHits = h1 + h2 + h3;
+        const { finalDmg, bonusDmg } = applyCrimsonGuillotineBonus(actor, defender, sumHits);
+        dmg = finalDmg;
+        const shred = [3, 4, 5, 6][idx];
+        defender.shreddedDef += shred;
+        applyDamageToTarget(defender, sumHits, actor, 'skillDmg', turn, true);
+        if (bonusDmg > 0) applyDamageToTarget(defender, bonusDmg, null, null, turn, true);
+        applyLifestealAndOccult(dmg);
+        fxTag = 'storm';
+        note = `${cardLabel}${isCrit ? ' CRIT' : ''}: 3x Deadeye arrows (${h1}+${h2}+${h3} = ${dmg} dmg, -${shred} ARM) — cues Spotter!`;
+        break;
+      }
+
+      // === BEASTMASTER PATH ACTIVE SKILLS ===
+      case 'beastmaster_fang_command': {
+        shieldGained = gainShield(actor, [16, 24, 34, 46][idx]);
+        healGained = applyHealToTarget(actor, [10, 16, 24, 34][idx], defender).healed;
+        fxTag = 'beastmaster';
+        note = `${cardLabel}: +${shieldGained} Shield & +${healGained} HP — commands Pack Fang!`;
+        break;
+      }
+      case 'beastmaster_wild_mend': {
+        healGained = applyHealToTarget(actor, [28, 42, 58, 78][idx], defender).healed;
+        shieldGained = gainShield(actor, [22, 34, 48, 64][idx]);
+        const packBoost = [10, 16, 24, 34][idx];
+        actor.packPowerBonus += packBoost;
+        fxTag = 'heal';
+        note = `${cardLabel}: +${healGained} HP, +${shieldGained} Shd & +${packBoost} permanent Pack Power!`;
+        break;
+      }
+      case 'beastmaster_pack_ambush': {
+        const raw = [18, 28, 40, 54][idx] + halfAtk + warlordMightBonus + critFlatBonus;
+        const baseHit = calcFlatMitigatedDamage(raw, enemyArmor, 6 + critArmorIgnore, actor.flatMatchupBonus);
+        const { finalDmg, bonusDmg } = applyCrimsonGuillotineBonus(actor, defender, baseHit);
+        dmg = finalDmg;
+        const shred = [2, 3, 4, 5][idx];
+        defender.shreddedDef += shred;
+        applyDamageToTarget(defender, baseHit, actor, 'skillDmg', turn, true);
+        if (bonusDmg > 0) applyDamageToTarget(defender, bonusDmg, null, null, turn, true);
+        applyLifestealAndOccult(dmg);
+        fxTag = 'beastmaster';
+        note = `${cardLabel}${isCrit ? ' CRIT' : ''}: ${dmg} dmg (-${shred} ARM) — unleashes Pack Ambush!`;
+        break;
+      }
+      case 'beastmaster_behemoth_roar': {
+        shieldGained = gainShield(actor, [38, 56, 78, 104][idx]);
+        const armBoost = [2, 3, 4, 5][idx];
+        actor.bonusDef += armBoost;
+        fxTag = 'juggernaut';
+        note = `${cardLabel}: +${shieldGained} Shield, +${armBoost} Armor all duel — cues Companion!`;
+        break;
+      }
+
+      // === WITCH'S PATH ACTIVE SKILLS (Hexes, Volatile Brews & Cauldron Detonations) ===
+      case 'witch_hex_bolt': {
+        const atkHex = [2, 3, 4, 5][idx];
+        const defHex = [1, 2, 3, 4][idx];
+        const mhRank = getRank(actor, 'witch_malefic_hex');
+        const maxHexAtk = 24 + (actor.synergyIds.has('syn_witch') ? 6 : 0) + ([0, 3, 5, 8][mhRank] ?? 0);
+        const maxHexDef = 16 + (actor.synergyIds.has('syn_witch') ? 5 : 0) + ([0, 2, 4, 6][mhRank] ?? 0);
+        defender.hexedAtkPenalty = Math.min(maxHexAtk, defender.hexedAtkPenalty + atkHex);
+        defender.hexedDefPenalty = Math.min(maxHexDef, defender.hexedDefPenalty + defHex);
+        actor.brewStacks = Math.min(8, actor.brewStacks + 1);
+        const raw = [18, 28, 40, 54][idx] + halfAtk + warlordMightBonus + critFlatBonus;
+        const baseHit = scaleTrueDmg(raw, actor.flatMatchupBonus);
+        const { finalDmg, bonusDmg } = applyCrimsonGuillotineBonus(actor, defender, baseHit);
+        dmg = finalDmg;
+        applyDamageToTarget(defender, baseHit, actor, 'skillDmg', turn, true);
+        if (bonusDmg > 0) applyDamageToTarget(defender, bonusDmg, null, null, turn, true);
+        applyLifestealAndOccult(dmg);
+        fxTag = 'occultist';
+        note = `${cardLabel}${isCrit ? ' CRIT' : ''}: ${dmg} true hex dmg, -${atkHex} ATK/-${defHex} ARM & +1 Brew (${actor.brewStacks})!`;
+        break;
+      }
+      case 'witch_bubbling_brew': {
+        healGained = applyHealToTarget(actor, [20, 32, 46, 62][idx], defender).healed;
+        shieldGained = gainShield(actor, [16, 24, 34, 46][idx]);
+        actor.brewStacks = Math.min(8, actor.brewStacks + 2);
+        fxTag = 'heal';
+        note = `${cardLabel}: +${healGained} HP, +${shieldGained} Shield & +2 Volatile Brews (${actor.brewStacks})!`;
+        break;
+      }
+      case 'witch_venom_tincture': {
+        const atkHex = [3, 5, 7, 9][idx];
+        const defHex = [2, 3, 5, 7][idx];
+        const mhRank = getRank(actor, 'witch_malefic_hex');
+        const maxHexAtk = 24 + (actor.synergyIds.has('syn_witch') ? 6 : 0) + ([0, 3, 5, 8][mhRank] ?? 0);
+        const maxHexDef = 16 + (actor.synergyIds.has('syn_witch') ? 5 : 0) + ([0, 2, 4, 6][mhRank] ?? 0);
+        defender.hexedAtkPenalty = Math.min(maxHexAtk, defender.hexedAtkPenalty + atkHex);
+        defender.hexedDefPenalty = Math.min(maxHexDef, defender.hexedDefPenalty + defHex);
+        addCurse(defender, actor, 1);
+        actor.brewStacks = Math.min(8, actor.brewStacks + 2);
+        const raw = [24, 36, 50, 68][idx] + halfAtk + warlordMightBonus + critFlatBonus;
+        const baseHit = scaleTrueDmg(raw, actor.flatMatchupBonus);
+        const { finalDmg, bonusDmg } = applyCrimsonGuillotineBonus(actor, defender, baseHit);
+        dmg = finalDmg;
+        applyDamageToTarget(defender, baseHit, actor, 'skillDmg', turn, true);
+        if (bonusDmg > 0) applyDamageToTarget(defender, bonusDmg, null, null, turn, true);
+        applyLifestealAndOccult(dmg);
+        fxTag = 'venom';
+        note = `${cardLabel}${isCrit ? ' CRIT' : ''}: ${dmg} true dmg, Hex (-${atkHex}/-${defHex}), +1 Curse & +2 Brews (${actor.brewStacks})!`;
+        break;
+      }
+      case 'witch_wither_ward': {
+        const atkHex = [4, 6, 8, 11][idx];
+        const defHex = [2, 3, 5, 7][idx];
+        const mhRank = getRank(actor, 'witch_malefic_hex');
+        const maxHexAtk = 24 + (actor.synergyIds.has('syn_witch') ? 6 : 0) + ([0, 3, 5, 8][mhRank] ?? 0);
+        const maxHexDef = 16 + (actor.synergyIds.has('syn_witch') ? 5 : 0) + ([0, 2, 4, 6][mhRank] ?? 0);
+        defender.hexedAtkPenalty = Math.min(maxHexAtk, defender.hexedAtkPenalty + atkHex);
+        defender.hexedDefPenalty = Math.min(maxHexDef, defender.hexedDefPenalty + defHex);
+        shieldGained = gainShield(actor, [32, 48, 66, 88][idx]);
+        actor.brewStacks = Math.min(8, actor.brewStacks + 2);
+        fxTag = 'occultist';
+        note = `${cardLabel}: +${shieldGained} Shield, Hex (-${atkHex} ATK/-${defHex} ARM) & +2 Brews (${actor.brewStacks})!`;
+        break;
+      }
+      case 'witch_boil_over': {
+        actor.brewStacks = Math.min(8, actor.brewStacks + 1);
+        const perBrew = [10, 15, 22, 30][idx] + (actor.synergyIds.has('syn_witch') ? 6 : 0);
+        const arcanaBonus = actor.synergyIds.has('combo_coven_alchemist') ? relicCount * 10 : 0;
+        const raw = [16, 24, 34, 46][idx] + actor.brewStacks * perBrew + arcanaBonus + critFlatBonus;
+        const baseHit = scaleTrueDmg(raw, actor.flatMatchupBonus);
+        const { finalDmg, bonusDmg } = applyCrimsonGuillotineBonus(actor, defender, baseHit);
+        dmg = finalDmg;
+        applyDamageToTarget(defender, baseHit, actor, 'skillDmg', turn, true);
+        if (bonusDmg > 0) applyDamageToTarget(defender, bonusDmg, null, null, turn, true);
+        let boilHeal = applyHealToTarget(actor, [14, 22, 32, 44][idx], defender).healed;
+        const elixirRank = getRank(actor, 'witch_coven_elixir');
+        if (elixirRank > 0) {
+          boilHeal += applyHealToTarget(actor, [0, 18, 30, 46][elixirRank] ?? 18, defender).healed;
+          shieldGained += gainShield(actor, [0, 16, 26, 40][elixirRank] ?? 16);
+        }
+        if (actor.synergyIds.has('combo_hexbound_lich') && defender.hp > 0) {
+          addCurse(defender, actor, 2);
+        }
+        if (actor.synergyIds.has('combo_coven_alchemist')) {
+          addUlt(actor, 14);
+        }
+        healGained = boilHeal;
+        applyLifestealAndOccult(dmg);
+        fxTag = 'occultist';
+        note = `${cardLabel}${isCrit ? ' CRIT' : ''}: Flash-boils ${actor.brewStacks} Brews for ${dmg} true dmg (+${healGained} HP${shieldGained ? `, +${shieldGained} Shd` : ''})!`;
+        break;
+      }
+      case 'witch_grand_cauldron': {
+        const atkHex = [5, 7, 10, 13][idx];
+        const defHex = [4, 6, 8, 10][idx];
+        const mhRank = getRank(actor, 'witch_malefic_hex');
+        const maxHexAtk = 24 + (actor.synergyIds.has('syn_witch') ? 6 : 0) + ([0, 3, 5, 8][mhRank] ?? 0);
+        const maxHexDef = 16 + (actor.synergyIds.has('syn_witch') ? 5 : 0) + ([0, 2, 4, 6][mhRank] ?? 0);
+        defender.hexedAtkPenalty = Math.min(maxHexAtk, defender.hexedAtkPenalty + atkHex);
+        defender.hexedDefPenalty = Math.min(maxHexDef, defender.hexedDefPenalty + defHex);
+        actor.brewStacks = Math.min(8, actor.brewStacks + 3);
+        const brewUsed = actor.brewStacks;
+        // Keeps half the Brews simmering after the grand blast!
+        actor.brewStacks = Math.ceil(actor.brewStacks / 2);
+        const perBrew = [16, 24, 34, 46][idx] + (actor.synergyIds.has('syn_witch') ? 10 : 0);
+        const arcanaBonus = actor.synergyIds.has('combo_coven_alchemist') ? relicCount * 10 : 0;
+        const raw = [34, 50, 70, 94][idx] + brewUsed * perBrew + arcanaBonus + critFlatBonus;
+        const baseHit = scaleTrueDmg(raw, actor.flatMatchupBonus);
+        const { finalDmg, bonusDmg } = applyCrimsonGuillotineBonus(actor, defender, baseHit);
+        dmg = finalDmg;
+        applyDamageToTarget(defender, baseHit, actor, 'skillDmg', turn, true);
+        if (bonusDmg > 0) applyDamageToTarget(defender, bonusDmg, null, null, turn, true);
+        let grandHeal = applyHealToTarget(actor, [26, 40, 56, 76][idx], defender).healed;
+        const elixirRank = getRank(actor, 'witch_coven_elixir');
+        if (elixirRank > 0) {
+          grandHeal += applyHealToTarget(actor, [0, 18, 30, 46][elixirRank] ?? 18, defender).healed;
+          shieldGained += gainShield(actor, [0, 16, 26, 40][elixirRank] ?? 16);
+        }
+        if (actor.synergyIds.has('combo_hexbound_lich') && defender.hp > 0) {
+          addCurse(defender, actor, 2);
+        }
+        if (actor.synergyIds.has('combo_coven_alchemist')) {
+          addUlt(actor, 14);
+        }
+        healGained = grandHeal;
+        applyLifestealAndOccult(dmg);
+        fxTag = 'ultimate';
+        note = `${cardLabel}${isCrit ? ' CRIT' : ''}: GRAND DETONATION (${brewUsed} Brews) for ${dmg} true dmg, Hex (-${atkHex}/-${defHex}) & +${healGained} HP!`;
+        break;
+      }
+
+      // === MEGUMIN STARTER & EXPLOSION PATH ACTIVE SKILLS ===
+      case 'megumin_chant_verse': {
+        shieldGained = gainShield(actor, [26, 38, 52, 68][idx]);
+        const ultGain = [16, 20, 24, 28][idx] + (isAffinity ? 8 : 0);
+        addUlt(actor, ultGain, true);
+        actor.chantStacks = Math.min(10, actor.chantStacks + (isAffinity ? 2 : 1));
+        fxTag = 'fire';
+        note = `${cardLabel}: Chants furiously! +${shieldGained} Shield, +${ultGain} ULT & Chant ×${actor.chantStacks}!`;
+        break;
+      }
+      case 'megumin_staff_bonk': {
+        const raw = [12, 18, 26, 36][idx] + halfAtk + critFlatBonus;
+        const baseHit = calcFlatMitigatedDamage(raw, enemyArmor, critArmorIgnore, actor.flatMatchupBonus);
+        dmg = baseHit;
+        applyDamageToTarget(defender, baseHit, actor, 'skillDmg', turn, true);
+        shieldGained = gainShield(actor, [18, 26, 36, 48][idx]);
+        const ultGain = [14, 18, 22, 26][idx];
+        addUlt(actor, ultGain, true);
+        fxTag = 'fire';
+        note = `${cardLabel}: Bonks for ${dmg} dmg, ducks behind +${shieldGained} Shield, +${ultGain} ULT & cues Familiar!`;
+        break;
+      }
+      case 'megumin_familiar_shield': {
+        shieldGained = gainShield(actor, [34, 50, 68, 90][idx]);
+        healGained = applyHealToTarget(actor, [16, 24, 34, 46][idx], defender).healed;
+        const ultGain = [18, 22, 26, 30][idx];
+        addUlt(actor, ultGain, true);
+        fxTag = 'fire';
+        note = `${cardLabel}: +${shieldGained} Shield, +${healGained} HP, +${ultGain} ULT — Chomusuke guards!`;
+        break;
+      }
+      case 'explosion_mana_chant': {
+        shieldGained = gainShield(actor, [24, 36, 50, 66][idx]);
+        const ultGain = [14, 18, 22, 26][idx];
+        addUlt(actor, ultGain, true);
+        actor.chantStacks = Math.min(10, actor.chantStacks + 1);
+        fxTag = 'fire';
+        note = `${cardLabel}: +${shieldGained} Shield, +${ultGain} ULT & Chant ×${actor.chantStacks}!`;
+        break;
+      }
+      case 'explosion_bodyguard_call': {
+        shieldGained = gainShield(actor, [20, 30, 42, 56][idx]);
+        const ultGain = [10, 14, 18, 22][idx];
+        addUlt(actor, ultGain, true);
+        fxTag = 'beastmaster';
+        note = `${cardLabel}: +${shieldGained} Shield, +${ultGain} ULT — whistles for Bodyguard strike!`;
+        break;
+      }
+      case 'explosion_aether_battery': {
+        const raw = [20, 30, 42, 56][idx] + critFlatBonus;
+        const baseHit = scaleTrueDmg(raw, actor.flatMatchupBonus);
+        dmg = baseHit;
+        applyDamageToTarget(defender, baseHit, actor, 'skillDmg', turn, true);
+        const ultGain = [22, 28, 34, 40][idx];
+        addUlt(actor, ultGain, true);
+        actor.chantStacks = Math.min(10, actor.chantStacks + 2);
+        fxTag = 'artificer';
+        note = `${cardLabel}: ${dmg} true spark, +${ultGain} ULT & +2 Chant (×${actor.chantStacks})!`;
+        break;
+      }
+      case 'explosion_bunker_ward': {
+        shieldGained = gainShield(actor, [42, 62, 86, 114][idx]);
+        healGained = applyHealToTarget(actor, [18, 28, 40, 54][idx], defender).healed;
+        const ultGain = [14, 18, 22, 26][idx];
+        addUlt(actor, ultGain, true);
+        fxTag = 'shield';
+        note = `${cardLabel}: Fortifies +${shieldGained} Shield, +${healGained} HP & +${ultGain} ULT!`;
+        break;
+      }
+      case 'explosion_familiar_rally': {
+        healGained = applyHealToTarget(actor, [18, 28, 40, 54][idx], defender).healed;
+        shieldGained = gainShield(actor, [24, 36, 50, 66][idx]);
+        const ultGain = [14, 18, 22, 26][idx];
+        addUlt(actor, ultGain, true);
+        fxTag = 'beastmaster';
+        note = `${cardLabel}: +${healGained} HP, +${shieldGained} Shield, +${ultGain} ULT — Familiar Escort!`;
+        break;
+      }
+      case 'explosion_apocalypse_rite': {
+        shieldGained = gainShield(actor, [45, 66, 90, 120][idx]);
+        const ultGain = [36, 44, 52, 60][idx] + (isAffinity ? 8 : 0);
+        addUlt(actor, ultGain, true);
+        actor.chantStacks = Math.min(10, actor.chantStacks + (isAffinity ? 5 : 4));
+        fxTag = 'ultimate';
+        note = `${cardLabel}: Channels +${ultGain} ULT, +${shieldGained} Shield & Chant ×${actor.chantStacks}!`;
+        break;
+      }
     }
 
     events.push({
@@ -2349,8 +3466,29 @@ export function simulateCombat(params: {
       note,
     });
 
-    if ((entry.cardId === 'wild_shot' || entry.cardId === 'warden_briar_arrow') && defender.hp > 0) {
-      fireCompanionAction(actor, defender, turn, 0, `${cardLabel} · Pack Strike`);
+    if (
+      (entry.cardId === 'wild_shot' ||
+        entry.cardId === 'warden_briar_arrow' ||
+        entry.cardId === 'ranger_deadeye_barrage' ||
+        entry.cardId === 'beastmaster_behemoth_roar' ||
+        entry.cardId === 'megumin_staff_bonk' ||
+        entry.cardId === 'megumin_familiar_shield' ||
+        entry.cardId === 'explosion_apocalypse_rite') &&
+      defender.hp > 0
+    ) {
+      fireCompanionAction(actor, defender, turn, 0, `${cardLabel} · Familiar Strike`);
+    } else if (entry.cardId === 'explosion_bodyguard_call' && defender.hp > 0) {
+      const flatBonus = [10, 16, 24, 34][idx];
+      fireCompanionAction(actor, defender, turn, flatBonus, `${cardLabel} · Bodyguard Strike`);
+    } else if (entry.cardId === 'explosion_familiar_rally' && defender.hp > 0) {
+      const flatBonus = [14, 22, 32, 44][idx];
+      fireCompanionAction(actor, defender, turn, flatBonus, `${cardLabel} · Escort Strike`);
+    } else if (entry.cardId === 'beastmaster_fang_command' && defender.hp > 0) {
+      const flatBonus = [10, 18, 28, 40][idx];
+      fireCompanionAction(actor, defender, turn, flatBonus, `${cardLabel} · Fang Strike`);
+    } else if (entry.cardId === 'beastmaster_pack_ambush' && defender.hp > 0) {
+      const flatBonus = [14, 24, 36, 50][idx];
+      fireCompanionAction(actor, defender, turn, flatBonus, `${cardLabel} · Ambush Strike`);
     } else if ((entry.cardId === 'alpha_roar' || entry.cardId === 'warden_hunt_command') && defender.hp > 0) {
       const flatBonus = [12, 20, 30, 42][idx];
       fireCompanionAction(actor, defender, turn, flatBonus, `${cardLabel} · Alpha Strike`);
@@ -2385,19 +3523,28 @@ export function simulateCombat(params: {
     const isCrit = consumeAttackCrit(actor);
 
     let raw = curAtk;
-    let ignoreArmorFlat = 0;
+    const rngPassBasic = getRank(actor, 'ranger_passive');
+    let ignoreArmorFlat =
+      [0, 5, 9, 14, 20][actor.pathTiers.Ranger] +
+      ([0, 6, 10, 16][rngPassBasic] ?? 0) +
+      (actor.synergyIds.has('syn_ranger') ? 10 : 0);
     if (isCrit) {
       const heartseekerRank = getRank(actor, 'thief_heartseeker');
+      const minstrelCritBonus =
+        [0, 0, 0, 16, 32][actor.pathTiers.Minstrel] +
+        (actor.synergyIds.has('syn_minstrel') && actor.performanceStacks > 0 ? 20 : 0);
       const flatCritBonus =
         18 +
         getOverflowCritDamage(getCurrentCrit(actor)) +
         (execPassRank > 0 ? 20 + (execPassRank - 1) * 12 : 0) +
         (heartseekerRank > 0 ? ([0, 18, 30, 46][heartseekerRank] ?? 18) : 0) +
-        (thiefTier >= 4 ? 28 : 0);
+        (thiefTier >= 4 ? 28 : 0) +
+        minstrelCritBonus;
       raw = curAtk + flatCritBonus;
       if (execPassRank > 0 || thiefTier >= 3) {
-        ignoreArmorFlat = 10;
+        ignoreArmorFlat += 10;
       }
+      ignoreArmorFlat += [0, 10, 16, 24][getRank(actor, 'ranger_eagle_eye')] ?? 0;
     }
 
     const baseDmg = calcFlatMitigatedDamage(raw, enemyArmor, ignoreArmorFlat, actor.flatMatchupBonus);
@@ -2444,6 +3591,87 @@ export function simulateCombat(params: {
     }
 
     runOnAttackProcs(actor, defender, turn);
+  }
+
+  /**
+   * Rhythmic bonus follow-up attack ("Every X Attacks, Strike Again!").
+   * Capped per turn and intentionally does not re-invoke runOnAttackProcs so builds
+   * feel fast through earned attack-count cadence without infinite loops or Turn-1 kills.
+   */
+  function runBonusFollowupAttack(
+    actor: FighterRuntime,
+    defender: FighterRuntime,
+    turn: number,
+    sourceLabel: string,
+    bonusFlatDmg: number,
+    ignoreArmorFlat: number
+  ) {
+    if (actor.hp <= 0 || defender.hp <= 0) return;
+    if (actor.turnBonusFollowups >= 2) return;
+    actor.turnBonusFollowups += 1;
+
+    const curAtk = getCurrentAtk(actor);
+    const enemyArmor = getCurrentDef(defender);
+    const execPassRank = getRank(actor, 'thief_passive');
+    const thiefTier = actor.pathTiers.Thief;
+    const isCrit = consumeAttackCrit(actor);
+
+    let raw = curAtk + bonusFlatDmg;
+    let totalIgnore = ignoreArmorFlat;
+    if (isCrit) {
+      const heartseekerRank = getRank(actor, 'thief_heartseeker');
+      const flatCritBonus =
+        18 +
+        getOverflowCritDamage(getCurrentCrit(actor)) +
+        (execPassRank > 0 ? 20 + (execPassRank - 1) * 12 : 0) +
+        (heartseekerRank > 0 ? ([0, 18, 30, 46][heartseekerRank] ?? 18) : 0) +
+        (thiefTier >= 4 ? 28 : 0);
+      raw += flatCritBonus;
+      if (execPassRank > 0 || thiefTier >= 3) {
+        totalIgnore = Math.max(totalIgnore, 10);
+      }
+    }
+
+    const baseDmg = calcFlatMitigatedDamage(raw, enemyArmor, totalIgnore, actor.flatMatchupBonus);
+    const { finalDmg, bonusDmg } = applyCrimsonGuillotineBonus(actor, defender, baseDmg);
+
+    applyDamageToTarget(defender, baseDmg, actor, 'basicDmg', turn, true);
+    if (bonusDmg > 0) {
+      applyDamageToTarget(defender, bonusDmg, null, null, turn, true);
+    }
+
+    let healGained = 0;
+    const flatDrain = getCurrentLifesteal(actor);
+    if (flatDrain > 0 && finalDmg > 0 && actor.hp > 0) {
+      healGained = applyHealToTarget(actor, flatDrain, defender).healed;
+    }
+
+    if (getRank(actor, 'necromancer_passive') > 0 || actor.pathTiers.Necromancer >= 1) {
+      addCurse(defender, actor, 1);
+    }
+
+    events.push({
+      timeMs: nextTime(260),
+      turnNumber: turn,
+      actorSide: actor.side,
+      targetSide: defender.side,
+      type: isCrit ? 'crit' : 'attack',
+      damage: finalDmg,
+      healGained: healGained || undefined,
+      fxTag: 'flurry',
+      skillLabel: sourceLabel,
+      ...snapState(),
+      note: `EXTRA ATTACK! ${sourceLabel} ${isCrit ? 'CRITS' : 'strikes'} ${defender.snap.name} for ${finalDmg}${
+        bonusDmg > 0 ? ` (+${bonusDmg} Guillotine)` : ''
+      }${healGained ? ` (+${healGained} HP)` : ''}!`,
+    });
+
+    if (isCrit && defender.hp > 0) {
+      triggerCritFollowups(actor, defender, turn);
+    }
+    if (defender.hp > 0 && actor.hp > 0) {
+      triggerThornsOnHit(defender, actor, turn);
+    }
   }
 
   function runOnAttackProcs(actor: FighterRuntime, defender: FighterRuntime, turn: number) {
@@ -2597,28 +3825,177 @@ export function simulateCombat(params: {
       });
     }
 
-    // Assassin Passive: Lethal Cadence (Every 3rd Attack deals +24/40/60 piercing dmg)
+    // Assassin Passive: Lethal Cadence (Every 4th / 3rd / 2nd Attack -> Immediate Bonus Attack!)
     const ltRank = getRank(actor, 'thief_lethal_tempo');
-    if (ltRank > 0 && actor.attackCount % 3 === 0 && defender.hp > 0) {
-      const ltDmg = calcFlatMitigatedDamage(
-        [0, 24, 40, 60][ltRank] ?? 24,
-        getCurrentDef(defender),
-        10,
-        actor.flatMatchupBonus
+    const ltCadence = ltRank >= 3 ? 2 : ltRank === 2 ? 3 : 4;
+    if (ltRank > 0 && actor.attackCount % ltCadence === 0 && defender.hp > 0) {
+      runBonusFollowupAttack(
+        actor,
+        defender,
+        turn,
+        'Passive: Lethal Cadence',
+        [0, 8, 16, 24][ltRank] ?? 8,
+        [0, 6, 8, 10][ltRank] ?? 6
       );
-      applyDamageToTarget(defender, ltDmg, actor, 'skillDmg', turn, true);
+    }
+
+    // Thief Path Synergy Tier III (16+ cards: Every 3rd Attack) & Tier IV (32+ cards: Every 2nd Attack) Bonus Strike!
+    if (thiefTier >= 3 && defender.hp > 0) {
+      const tempoCadence = thiefTier >= 4 ? 2 : 3;
+      if (actor.attackCount % tempoCadence === 0) {
+        runBonusFollowupAttack(
+          actor,
+          defender,
+          turn,
+          thiefTier >= 4 ? 'Shadow Tempo IV · Extra Strike' : 'Shadow Tempo III · Extra Strike',
+          thiefTier >= 4 ? 20 : 12,
+          thiefTier >= 4 ? 10 : 8
+        );
+      }
+    }
+
+    // Bloodbath Path Synergy & Passive (Crimson Frenzy): Extra Frenzy Strike cadence
+    const bbTier = actor.pathTiers.Bloodbath;
+    const bbPassRank = getRank(actor, 'bloodbath_passive');
+    if ((bbTier >= 2 || bbPassRank > 0) && defender.hp > 0) {
+      const enraged = isBloodbathEnraged(actor);
+      const bbCadence = bbTier >= 3 && enraged ? 2 : 3;
+      if (actor.attackCount % bbCadence === 0) {
+        runBonusFollowupAttack(
+          actor,
+          defender,
+          turn,
+          enraged ? 'Crimson Frenzy · Enraged Cleave' : 'Crimson Frenzy · Extra Strike',
+          [0, 0, 10, 20, 32][bbTier] + ([0, 8, 16, 26][bbPassRank] ?? 0),
+          bbTier >= 4 ? 8 : 4
+        );
+        if (actor.synergyIds.has('syn_bloodbath') && actor.hp > 0) {
+          applyHealToTarget(actor, 14, defender);
+        }
+      }
+    }
+
+    // Bloodbath Active Skill: Blood Frenzy (Every 3 Attacks: heavy cleave + Enrage bonus + heal)
+    const bbActRank = getRank(actor, 'bloodbath_active');
+    if (bbActRank > 0 && actor.attackCount % 3 === 0 && defender.hp > 0) {
+      const enraged = actor.hp <= Math.round(actor.snap.maxHp * 0.6);
+      const rawFrenzy = ([0, 26, 42, 62][bbActRank] ?? 26) + curAtk + (enraged ? 24 : 0);
+      const bfDmg = calcFlatMitigatedDamage(rawFrenzy, getCurrentDef(defender), 8, actor.flatMatchupBonus);
+      applyDamageToTarget(defender, bfDmg, actor, 'skillDmg', turn, true);
+      const bfHeal = applyHealToTarget(actor, [0, 18, 28, 40][bbActRank] ?? 18, defender).healed;
       events.push({
-        timeMs: nextTime(190),
+        timeMs: nextTime(300),
         turnNumber: turn,
         actorSide: actor.side,
         targetSide: defender.side,
-        type: 'combo',
-        damage: ltDmg,
-        fxTag: 'shadow',
-        skillLabel: 'Passive: Lethal Cadence',
+        type: 'active_skill',
+        damage: bfDmg,
+        healGained: bfHeal || undefined,
+        fxTag: 'executioner',
+        skillLabel: enraged ? 'Blood Frenzy (ENRAGED!)' : 'Blood Frenzy',
         ...snapState(),
-        note: `PASSIVE! Lethal Cadence strikes for ${ltDmg} piercing bonus dmg!`,
+        note: `SKILL! Blood Frenzy cleaves for ${bfDmg} dmg & restores +${bfHeal} HP!`,
       });
+      triggerAetherScepter(actor, defender, turn);
+    }
+
+    // Bloodbath Passive: Relentless Fury (Every 3rd / 2nd Attack -> Extra Bloodstrike + Heal)
+    const rfRank = getRank(actor, 'bloodbath_relentless_fury');
+    const rfCadence = rfRank >= 3 ? 2 : 3;
+    if (rfRank > 0 && actor.attackCount % rfCadence === 0 && defender.hp > 0) {
+      runBonusFollowupAttack(
+        actor,
+        defender,
+        turn,
+        'Passive: Relentless Fury',
+        [0, 10, 18, 28][rfRank] ?? 10,
+        6
+      );
+      if (actor.hp > 0) {
+        applyHealToTarget(actor, [0, 10, 16, 24][rfRank] ?? 10, defender);
+      }
+    }
+
+    // Named Trigger Relic: Berserker's Fang (On Attack while below 60% HP -> fury dmg + heal)
+    if (actor.hp <= Math.round(actor.snap.maxHp * 0.6) && defender.hp > 0) {
+      const fangs = getRelicsByTrigger(actor, 'berserker_fang');
+      if (fangs.length > 0) {
+        let totalFury = 0;
+        let totalHeal = 0;
+        for (const rel of fangs) {
+          const vals = getRelicTriggerValues('berserker_fang', rel.rarity, rel.upgradeLevel);
+          totalFury += scaleTrueDmg(vals.primary, actor.flatMatchupBonus);
+          totalHeal += vals.secondary;
+        }
+        actor.stats.relicProcs += fangs.length;
+        applyDamageToTarget(defender, totalFury, actor, 'relicDmg', turn, true);
+        const fangHealed = applyHealToTarget(actor, totalHeal, defender).healed;
+        events.push({
+          timeMs: nextTime(200),
+          turnNumber: turn,
+          actorSide: actor.side,
+          targetSide: defender.side,
+          type: 'relic',
+          damage: totalFury,
+          healGained: fangHealed || undefined,
+          fxTag: 'relic_trigger',
+          skillLabel: "Relic: Berserker's Fang",
+          ...snapState(),
+          note: `RELIC! Berserker's Fang tears for +${totalFury} fury dmg & heals +${fangHealed} HP!`,
+        });
+      }
+    }
+
+    // Ranger Path Synergy & Deadeye Focus Passive: Precision Arrow multi-strike
+    const rngTier = actor.pathTiers.Ranger;
+    const rngPassRank = getRank(actor, 'ranger_passive');
+    if ((rngTier >= 2 || rngPassRank > 0 || actor.synergyIds.has('syn_ranger')) && defender.hp > 0) {
+      const volleyCadence = rngTier >= 4 || actor.synergyIds.has('syn_ranger') ? 2 : 3;
+      if (actor.attackCount % volleyCadence === 0) {
+        runBonusFollowupAttack(
+          actor,
+          defender,
+          turn,
+          rngTier >= 4 ? 'Deadeye Volley IV · Arrow Barrage' : 'Deadeye Focus · Precision Arrow',
+          [0, 6, 10, 18, 28][rngTier] + ([0, 10, 18, 28][rngPassRank] ?? 0),
+          Math.max([0, 6, 10, 16, 22][rngTier], [0, 6, 10, 16][rngPassRank] ?? 0)
+        );
+      }
+    }
+
+    // Ranger Passive: Quiver Tempo (Every 4th/3rd/2nd Attack looses a Rapid Arrow & shreds -1 Armor)
+    const qtRank = getRank(actor, 'ranger_quiver_tempo');
+    const qtCadence = qtRank >= 3 ? 2 : qtRank === 2 ? 3 : 4;
+    if (qtRank > 0 && actor.attackCount % qtCadence === 0 && defender.hp > 0) {
+      defender.shreddedDef += 1;
+      runBonusFollowupAttack(
+        actor,
+        defender,
+        turn,
+        'Passive: Quiver Tempo',
+        [0, 8, 16, 26][qtRank] ?? 8,
+        10
+      );
+    }
+
+    // Witch Path Synergy & Passive (Cauldron Hex): Attacks apply Hex (-enemy ATK & Armor) and add +1 Volatile Brew stack
+    const wiTier = actor.pathTiers.Witch;
+    const wiPassRank = getRank(actor, 'witch_passive');
+    const wiMaleficRank = getRank(actor, 'witch_malefic_hex');
+    if ((wiTier > 0 || wiPassRank > 0 || wiMaleficRank > 0) && defender.hp > 0) {
+      const hexAtkFloor =
+        Math.max([0, 4, 6, 8, 12][wiTier], [0, 4, 7, 10][wiPassRank] ?? 0) +
+        (actor.synergyIds.has('syn_witch') ? 5 : 0) +
+        ([0, 3, 5, 8][wiMaleficRank] ?? 0);
+      const hexDefFloor =
+        Math.max([0, 0, 2, 4, 7][wiTier], [0, 2, 4, 6][wiPassRank] ?? 0) +
+        (actor.synergyIds.has('syn_witch') ? 5 : 0) +
+        ([0, 2, 4, 6][wiMaleficRank] ?? 0);
+      defender.hexedAtkPenalty = Math.max(defender.hexedAtkPenalty, hexAtkFloor);
+      defender.hexedDefPenalty = Math.max(defender.hexedDefPenalty, hexDefFloor);
+      if (wiTier > 0 || wiPassRank > 0) {
+        actor.brewStacks = Math.min(8, actor.brewStacks + 1);
+      }
     }
 
     // Named Trigger Relic: Stormcoil Bracer (Every 2 Attacks — true shock + Armor shred, no ULT spam)
@@ -2646,6 +4023,115 @@ export function simulateCombat(params: {
           skillLabel: 'Relic: Stormcoil Bracer',
           ...snapState(),
           note: `RELIC! Stormcoil Bracer zaps for ${zap} true dmg & -${totalShred} Armor!`,
+        });
+      }
+
+      // Named Trigger Relic: Deadeye Longbow (Every 2nd Attack — piercing arrow ignoring 12 Armor & shred)
+      const longbows = getRelicsByTrigger(actor, 'deadeye_longbow');
+      if (longbows.length > 0 && defender.hp > 0) {
+        let bowDmg = 0;
+        let totalShred = 0;
+        for (const rel of longbows) {
+          const vals = getRelicTriggerValues('deadeye_longbow', rel.rarity, rel.upgradeLevel);
+          bowDmg += calcFlatMitigatedDamage(
+            vals.primary,
+            getCurrentDef(defender),
+            12,
+            actor.flatMatchupBonus
+          );
+          totalShred += vals.secondary;
+        }
+        defender.shreddedDef += totalShred;
+        actor.stats.relicProcs += longbows.length;
+        applyDamageToTarget(defender, bowDmg, actor, 'relicDmg', turn, true);
+        events.push({
+          timeMs: nextTime(220),
+          turnNumber: turn,
+          actorSide: actor.side,
+          targetSide: defender.side,
+          type: 'relic',
+          damage: bowDmg,
+          fxTag: 'relic_trigger',
+          skillLabel: 'Relic: Deadeye Longbow',
+          ...snapState(),
+          note: `RELIC! Deadeye Longbow pierces for ${bowDmg} dmg & -${totalShred} Armor!`,
+        });
+      }
+
+      // Named Trigger Relic: Coven Cauldron (Every 2nd Attack — stirs +1 Brew, blasts true hex dmg + Elixir heal)
+      const cauldrons = getRelicsByTrigger(actor, 'coven_cauldron');
+      if (cauldrons.length > 0 && defender.hp > 0) {
+        actor.brewStacks = Math.min(8, actor.brewStacks + cauldrons.length);
+        let hexBlast = 0;
+        let elixirHeal = 0;
+        for (const rel of cauldrons) {
+          const vals = getRelicTriggerValues('coven_cauldron', rel.rarity, rel.upgradeLevel);
+          hexBlast += scaleTrueDmg(vals.primary + actor.brewStacks * 4, actor.flatMatchupBonus);
+          elixirHeal += vals.secondary;
+        }
+        actor.stats.relicProcs += cauldrons.length;
+        applyDamageToTarget(defender, hexBlast, actor, 'relicDmg', turn, true);
+        const healed = applyHealToTarget(actor, elixirHeal, defender).healed;
+        events.push({
+          timeMs: nextTime(220),
+          turnNumber: turn,
+          actorSide: actor.side,
+          targetSide: defender.side,
+          type: 'relic',
+          damage: hexBlast,
+          healGained: healed || undefined,
+          fxTag: 'occultist',
+          skillLabel: 'Relic: Coven Cauldron',
+          ...snapState(),
+          note: `RELIC! Coven Cauldron stirs Brew (${actor.brewStacks}), blasts ${hexBlast} true hex dmg & +${healed} HP!`,
+        });
+      }
+
+      // Named Trigger Relic: Crimson Explosion Staff (Every 2nd Attack — +ULT Mana & +1 Chant)
+      const staves = getRelicsByTrigger(actor, 'crimson_staff');
+      if (staves.length > 0 && defender.hp > 0) {
+        let totalUlt = 0;
+        for (const rel of staves) {
+          totalUlt += getRelicTriggerValues('crimson_staff', rel.rarity, rel.upgradeLevel).primary;
+        }
+        addUlt(actor, totalUlt, true);
+        actor.chantStacks = Math.min(10, actor.chantStacks + staves.length);
+        actor.stats.relicProcs += staves.length;
+        events.push({
+          timeMs: nextTime(210),
+          turnNumber: turn,
+          actorSide: actor.side,
+          targetSide: actor.side,
+          type: 'relic',
+          damage: 0,
+          fxTag: 'fire',
+          skillLabel: 'Relic: Crimson Explosion Staff',
+          ...snapState(),
+          note: `RELIC! Crimson Staff channels +${totalUlt} ULT & +${staves.length} Chant (×${actor.chantStacks})!`,
+        });
+      }
+
+      // Named Trigger Relic: Crimson Explosion Staff (Every 2nd Attack — +ULT Mana & +1 Chant)
+      const staves = getRelicsByTrigger(actor, 'crimson_staff');
+      if (staves.length > 0 && defender.hp > 0) {
+        let totalUlt = 0;
+        for (const rel of staves) {
+          totalUlt += getRelicTriggerValues('crimson_staff', rel.rarity, rel.upgradeLevel).primary;
+        }
+        addUlt(actor, totalUlt, true);
+        actor.chantStacks = Math.min(10, actor.chantStacks + staves.length);
+        actor.stats.relicProcs += staves.length;
+        events.push({
+          timeMs: nextTime(210),
+          turnNumber: turn,
+          actorSide: actor.side,
+          targetSide: actor.side,
+          type: 'relic',
+          damage: 0,
+          fxTag: 'fire',
+          skillLabel: 'Relic: Crimson Explosion Staff',
+          ...snapState(),
+          note: `RELIC! Crimson Staff channels +${totalUlt} ULT & +${staves.length} Chant (×${actor.chantStacks})!`,
         });
       }
 
@@ -2715,6 +4201,9 @@ export function simulateCombat(params: {
       if (actor.synergyIds.has('combo_predators_mark') && defender.hp > 0) {
         fireCompanionAction(actor, defender, turn, 0, "Combo: Predator's Mark");
       }
+      if (actor.synergyIds.has('combo_wild_barrage') && defender.hp > 0) {
+        fireCompanionAction(actor, defender, turn, 0, 'Combo: Wildland Barrage');
+      }
     }
 
     // Named Trigger Relic: Vengeance Hammer (Every 4th Attack)
@@ -2747,10 +4236,20 @@ export function simulateCombat(params: {
       }
     }
 
-    // 1) All equipped Companions act every 2 Turns (or EVERY Turn with Ranger Passive or Ranger Tier II / 8+ cards!)
+    // 0b) Beastmaster Passive: Feral Bond (Every turn permanently empowers Companion Pack Power)
+    const fbRank = getRank(actor, 'beastmaster_feral_bond');
+    if (fbRank > 0) {
+      actor.packPowerBonus += [0, 8, 14, 22][fbRank] ?? 8;
+    }
+
+    // 1) All equipped Companions act every 2 Turns (or EVERY Turn with Alpha Pack, Beastmaster T2+, or Ranger T3+)
     if (actor.effectiveCompanions.length > 0) {
       const interval =
-        getRank(actor, 'ranger_passive') > 0 || actor.pathTiers.Ranger >= 2 ? 1 : 2;
+        getRank(actor, 'beastmaster_passive') > 0 ||
+        actor.pathTiers.Beastmaster >= 2 ||
+        actor.pathTiers.Ranger >= 3
+          ? 1
+          : 2;
       if (actor.turnCount % interval === 0) {
         for (const comp of actor.effectiveCompanions) {
           if (actor.hp <= 0 || defender.hp <= 0) break;
@@ -2811,6 +4310,53 @@ export function simulateCombat(params: {
         });
       }
 
+      // Witch Path / Passive: Cauldron Detonation (boils over all Brew stacks every 3 turns + Elixir Heal)
+      const witchTier = actor.pathTiers.Witch;
+      const witchPassRank = getRank(actor, 'witch_passive');
+      if ((witchTier >= 2 || witchPassRank > 0) && actor.brewStacks > 0 && defender.hp > 0) {
+        const basePerBrew = Math.max(
+          [0, 0, 12, 18, 28][witchTier],
+          [0, 12, 18, 26][witchPassRank] ?? 0
+        );
+        const perBrew = basePerBrew + (actor.synergyIds.has('syn_witch') ? 10 : 0);
+        const stacksUsed = actor.brewStacks;
+        actor.brewStacks = 0;
+        const arcanaRelics = actor.snap.equippedRelicCount ?? actor.relics.length;
+        const arcanaBonus = actor.synergyIds.has('combo_coven_alchemist') ? arcanaRelics * 10 : 0;
+        const cauldronDmg = scaleTrueDmg(stacksUsed * perBrew + arcanaBonus, actor.flatMatchupBonus);
+        const baseElixirHeal = Math.max(
+          [0, 0, 16, 28, 45][witchTier],
+          [0, 16, 26, 38][witchPassRank] ?? 0
+        );
+        const covenElixirRank = getRank(actor, 'witch_coven_elixir');
+        const totalHealReq = baseElixirHeal + ([0, 18, 30, 46][covenElixirRank] ?? 0);
+        const elixirHeal = applyHealToTarget(actor, totalHealReq, defender).healed;
+        const elixirShd =
+          (witchTier >= 4 ? gainShield(actor, 25) : 0) +
+          (covenElixirRank > 0 ? gainShield(actor, [0, 16, 26, 40][covenElixirRank] ?? 16) : 0);
+        if (actor.synergyIds.has('combo_hexbound_lich')) {
+          addCurse(defender, actor, 2);
+        }
+        if (actor.synergyIds.has('combo_coven_alchemist')) {
+          addUlt(actor, 14);
+        }
+        applyDamageToTarget(defender, cauldronDmg, actor, 'dotDmg', turn, true);
+        events.push({
+          timeMs: nextTime(280),
+          turnNumber: turn,
+          actorSide: actor.side,
+          targetSide: defender.side,
+          type: 'poison',
+          damage: cauldronDmg,
+          healGained: elixirHeal || undefined,
+          shieldGained: elixirShd || undefined,
+          fxTag: 'occultist',
+          skillLabel: `Cauldron Detonation (x${stacksUsed} Brew)`,
+          ...snapState(),
+          note: `CAULDRON! ${actor.snap.name} detonates ${stacksUsed} Brews for ${cauldronDmg} true dmg (+${elixirHeal} HP${elixirShd ? `, +${elixirShd} Shield` : ''})!`,
+        });
+      }
+
       // Warrior Active: Aegis Bulwark
       const warAct = getRank(actor, 'warrior_active');
       if (warAct > 0 && defender.hp > 0) {
@@ -2843,10 +4389,53 @@ export function simulateCombat(params: {
         triggerAetherScepter(actor, defender, turn);
       }
 
-      // Ranger Active: Primal Command
+      // Ranger Active: Arrow Storm (Every 3 Turns: 2 piercing arrows + Companion cue)
       const rngAct = getRank(actor, 'ranger_active');
       if (rngAct > 0 && defender.hp > 0) {
-        const flatBonus = rngAct * 10;
+        const perArrow = ([0, 22, 34, 50][rngAct] ?? 22) + Math.round(getCurrentAtk(actor) / 2);
+        const a1 = calcFlatMitigatedDamage(perArrow, getCurrentDef(defender), 10, actor.flatMatchupBonus);
+        const a2 = calcFlatMitigatedDamage(perArrow, getCurrentDef(defender), 10, actor.flatMatchupBonus);
+        const totalVolley = a1 + a2;
+        applyDamageToTarget(defender, totalVolley, actor, 'skillDmg', turn, true);
+        events.push({
+          timeMs: nextTime(340),
+          turnNumber: turn,
+          actorSide: actor.side,
+          targetSide: defender.side,
+          type: 'active_skill',
+          damage: totalVolley,
+          fxTag: 'flurry',
+          skillLabel: 'Arrow Storm',
+          ...snapState(),
+          note: `SKILL! Arrow Storm looses 2 piercing arrows (${a1}+${a2} = ${totalVolley} dmg) & cues Spotter!`,
+        });
+        if (defender.hp > 0 && actor.hp > 0) {
+          fireCompanionAction(actor, defender, turn, 0, 'Arrow Storm · Spotter');
+        }
+        triggerAetherScepter(actor, defender, turn);
+      }
+
+      // Beastmaster Active: Primal Command (Every 3 Turns: Companion strikes TWICE + Hero Heal)
+      const bmAct = getRank(actor, 'beastmaster_active');
+      if (bmAct > 0 && defender.hp > 0) {
+        const flatBonus = [0, 14, 24, 38][bmAct] ?? 14;
+        const healAmt = [0, 18, 28, 42][bmAct] ?? 18;
+        const healed = applyHealToTarget(actor, healAmt, defender).healed;
+        if (healed > 0) {
+          events.push({
+            timeMs: nextTime(200),
+            turnNumber: turn,
+            actorSide: actor.side,
+            targetSide: actor.side,
+            type: 'active_skill',
+            damage: 0,
+            healGained: healed,
+            fxTag: 'beastmaster',
+            skillLabel: 'Primal Command',
+            ...snapState(),
+            note: `SKILL! Primal Command restores +${healed} HP & unleashes a Double Pack Strike!`,
+          });
+        }
         fireCompanionAction(actor, defender, turn, flatBonus, 'Primal Command (Strike 1)');
         if (defender.hp > 0 && actor.hp > 0) {
           fireCompanionAction(actor, defender, turn, flatBonus, 'Primal Command (Strike 2)');
@@ -2889,6 +4478,30 @@ export function simulateCombat(params: {
         triggerAetherScepter(actor, defender, turn);
       }
 
+      // Minstrel Active: Encore Refrain (Every 3 Turns)
+      const minAct = getRank(actor, 'minstrel_active');
+      if (minAct > 0 && defender.hp > 0) {
+        actor.performanceStacks = Math.min(8, actor.performanceStacks + 1);
+        const refShd = gainShield(actor, [0, 25, 40, 58][minAct] ?? 25);
+        const refRaw = ([0, 24, 38, 56][minAct] ?? 24) + actor.performanceStacks * 10;
+        const refDmg = calcFlatMitigatedDamage(refRaw, getCurrentDef(defender), 10, actor.flatMatchupBonus);
+        applyDamageToTarget(defender, refDmg, actor, 'skillDmg', turn, true);
+        events.push({
+          timeMs: nextTime(320),
+          turnNumber: turn,
+          actorSide: actor.side,
+          targetSide: defender.side,
+          type: 'active_skill',
+          damage: refDmg,
+          shieldGained: refShd,
+          fxTag: 'radiant',
+          skillLabel: `Encore Refrain (Encore x${actor.performanceStacks})`,
+          ...snapState(),
+          note: `SKILL! Encore Refrain raises +${refShd} Shield, +1 Encore & strikes for ${refDmg} piercing dmg!`,
+        });
+        triggerAetherScepter(actor, defender, turn);
+      }
+
       // Necromancer Active: Void Harvest
       const necAct = getRank(actor, 'necromancer_active');
       if (necAct > 0 && defender.hp > 0) {
@@ -2915,6 +4528,89 @@ export function simulateCombat(params: {
         });
         triggerAetherScepter(actor, defender, turn);
       }
+
+      // Witch Active: Hexfire Brew (Every 3 Turns)
+      const witchAct = getRank(actor, 'witch_active');
+      if (witchAct > 0 && defender.hp > 0) {
+        const mhRank = getRank(actor, 'witch_malefic_hex');
+        const maxHexAtk = 24 + (actor.synergyIds.has('syn_witch') ? 6 : 0) + ([0, 3, 5, 8][mhRank] ?? 0);
+        const maxHexDef = 16 + (actor.synergyIds.has('syn_witch') ? 5 : 0) + ([0, 2, 4, 6][mhRank] ?? 0);
+        defender.hexedAtkPenalty = Math.min(maxHexAtk, defender.hexedAtkPenalty + 3);
+        defender.hexedDefPenalty = Math.min(maxHexDef, defender.hexedDefPenalty + 2);
+        actor.brewStacks = Math.min(8, actor.brewStacks + 2);
+        const flaskDmg = scaleTrueDmg(
+          ([0, 22, 36, 54][witchAct] ?? 22) + actor.brewStacks * 8,
+          actor.flatMatchupBonus
+        );
+        applyDamageToTarget(defender, flaskDmg, actor, 'skillDmg', turn, true);
+        const healed = applyHealToTarget(actor, [0, 18, 28, 42][witchAct] ?? 18, defender).healed;
+        events.push({
+          timeMs: nextTime(340),
+          turnNumber: turn,
+          actorSide: actor.side,
+          targetSide: defender.side,
+          type: 'active_skill',
+          damage: flaskDmg,
+          healGained: healed || undefined,
+          fxTag: 'occultist',
+          skillLabel: `Hexfire Brew (Brew x${actor.brewStacks})`,
+          ...snapState(),
+          note: `SKILL! Hexfire Brew splashes ${flaskDmg} true dmg, Hex (-3/-2), +2 Brews & +${healed} HP!`,
+        });
+        triggerAetherScepter(actor, defender, turn);
+      }
+
+      // Explosion Active: Chant Crescendo (Every 3 Turns)
+      const exAct = getRank(actor, 'explosion_active');
+      if (exAct > 0 && defender.hp > 0) {
+        const cUlt = [0, 20, 28, 36][exAct] ?? 20;
+        const cShd = gainShield(actor, [0, 28, 44, 64][exAct] ?? 28);
+        addUlt(actor, cUlt, true);
+        actor.chantStacks = Math.min(10, actor.chantStacks + 2);
+        events.push({
+          timeMs: nextTime(300),
+          turnNumber: turn,
+          actorSide: actor.side,
+          targetSide: actor.side,
+          type: 'active_skill',
+          damage: 0,
+          shieldGained: cShd,
+          fxTag: 'fire',
+          skillLabel: `Chant Crescendo (Chant ×${actor.chantStacks})`,
+          ...snapState(),
+          note: `SKILL! Chant Crescendo surges +${cUlt} ULT, +${cShd} Shield & +2 Chant!`,
+        });
+        if (defender.hp > 0 && actor.hp > 0) {
+          fireCompanionAction(actor, defender, turn, 0, 'Chant Crescendo · Familiar');
+        }
+        triggerAetherScepter(actor, defender, turn);
+      }
+
+      // Explosion Active: Chant Crescendo (Every 3 Turns)
+      const exAct = getRank(actor, 'explosion_active');
+      if (exAct > 0 && defender.hp > 0) {
+        const cUlt = [0, 20, 28, 36][exAct] ?? 20;
+        const cShd = gainShield(actor, [0, 28, 44, 64][exAct] ?? 28);
+        addUlt(actor, cUlt, true);
+        actor.chantStacks = Math.min(10, actor.chantStacks + 2);
+        events.push({
+          timeMs: nextTime(300),
+          turnNumber: turn,
+          actorSide: actor.side,
+          targetSide: actor.side,
+          type: 'active_skill',
+          damage: 0,
+          shieldGained: cShd,
+          fxTag: 'fire',
+          skillLabel: `Chant Crescendo (Chant ×${actor.chantStacks})`,
+          ...snapState(),
+          note: `SKILL! Chant Crescendo surges +${cUlt} ULT, +${cShd} Shield & +2 Chant!`,
+        });
+        if (defender.hp > 0 && actor.hp > 0) {
+          fireCompanionAction(actor, defender, turn, 0, 'Chant Crescendo · Familiar');
+        }
+        triggerAetherScepter(actor, defender, turn);
+      }
     }
   }
 
@@ -2932,6 +4628,10 @@ export function simulateCombat(params: {
     let shieldGained = 0;
     if (actor.synergyIds.has('syn_necromancer')) {
       healGained += applyHealToTarget(actor, 12, defender).healed;
+    }
+    if (actor.synergyIds.has('combo_hexbound_lich')) {
+      actor.brewStacks = Math.min(8, actor.brewStacks + 1);
+      healGained += applyHealToTarget(actor, 10, defender).healed;
     }
     if (necTier >= 3) {
       healGained += applyHealToTarget(actor, necTier >= 4 ? 20 : 10, defender).healed;
@@ -2968,15 +4668,14 @@ export function simulateCombat(params: {
     });
   }
 
-  // Opening Dice + SPD Initiative Roll + PvP Matchup Callout
+  // Opening Dice Initiative Roll + PvP Matchup Callout
   const firstFighter = fighters[firstSide];
   const secondFighter = fighters[secondSide];
   const fmtInit = (side: 'left' | 'right') => {
     const dice = side === 'left' ? initiative.leftDice : initiative.rightDice;
-    const spd = side === 'left' ? initiative.leftSpd : initiative.rightSpd;
     const bonus = side === 'left' ? initiative.leftPrepBonus : initiative.rightPrepBonus;
     const total = side === 'left' ? initiative.leftTotal : initiative.rightTotal;
-    return `🎲${dice}+SPD ${spd}${bonus ? `+${bonus}` : ''}=${total}`;
+    return `🎲${dice}${bonus ? `+${bonus}` : ''}=${total}`;
   };
   const matchupSuffix =
     mode === 'pvp' && leftMatchup.bonusPct !== 0
@@ -3052,40 +4751,68 @@ export function simulateCombat(params: {
       actor.turnCount += 1;
       actor.warHornUsedThisTurn = false;
       actor.turnBonusUltGained = 0;
+      actor.turnBonusFollowups = 0;
 
-      // 1) Execute SPD sequential steps through the 5-Slot Sequence (or monster basic attacks)
-      //    Example: SPD 1 runs S1 on Turn 1, S2 on Turn 2... wrapping S5 → S1.
-      //    Example: SPD 4 runs S1-S4 on Turn 1, S5 then S1-S3 on Turn 2!
-      const stepsThisTurn = Math.max(1, Math.min(4, Math.round(actor.snap.spd)));
+      // 0) Explosion Passive: Art of Explosion grants +1 Chant per turn
+      if (getRank(actor, 'explosion_passive') > 0 && actor.meguminExhaustedTurns === 0) {
+        actor.chantStacks = Math.min(10, actor.chantStacks + 1);
+      }
+
+      // 1) Uniform Pace: every fighter executes exactly 1 action per turn (extra strikes come from build passives!)
       if (actor.snap.classId === 'monster') {
-        for (let hit = 0; hit < stepsThisTurn; hit++) {
-          if (actor.hp <= 0 || defender.hp <= 0) break;
+        if (actor.hp > 0 && defender.hp > 0) {
           runBasicAttack(actor, defender, turn);
-          if (actor.hp <= 0 || defender.hp <= 0) break;
-          maybeFireUltimate(defender, actor, turn);
+          if (actor.hp > 0 && defender.hp > 0) {
+            maybeFireUltimate(defender, actor, turn);
+          }
         }
+      } else if (actor.meguminExhaustedTurns > 0) {
+        // Joke-char signature twist: Megumin lies face-down exhausted for 2 turns after EX-PLO-SION!!!
+        actor.meguminExhaustedTurns -= 1;
+        addUlt(actor, 12, true);
+        events.push({
+          timeMs: nextTime(360),
+          turnNumber: turn,
+          actorSide: actor.side,
+          targetSide: actor.side,
+          type: 'active_skill',
+          damage: 0,
+          fxTag: 'fire',
+          skillLabel:
+            actor.meguminExhaustedTurns > 0
+              ? 'Collapsed! (Exhausted)'
+              : 'Struggling Back Up!',
+          ...snapState(),
+          note:
+            actor.meguminExhaustedTurns > 0
+              ? `💥 ${actor.snap.name} lies flat on the floor after EX-PLO-SION! ("Carry me, Chomusuke..." +12 ULT)`
+              : `🔥 ${actor.snap.name} props herself up on her staff — ready to chant again next turn! (+12 ULT)`,
+        });
       } else {
-        for (let step = 0; step < stepsThisTurn; step++) {
-          if (actor.hp <= 0 || defender.hp <= 0) break;
+        if (actor.hp > 0 && defender.hp > 0) {
           const slotIdx = actor.sequenceCursor;
           actor.sequenceCursor = (actor.sequenceCursor + 1) % MAX_TURN_SLOTS;
           executeTurnSlotCard(actor, defender, turn, slotIdx);
-          if (actor.hp <= 0 || defender.hp <= 0) break;
-          maybeFireUltimate(actor, defender, turn);
-          maybeFireUltimate(defender, actor, turn);
+          if (actor.hp > 0 && defender.hp > 0) {
+            maybeFireUltimate(actor, defender, turn);
+            maybeFireUltimate(defender, actor, turn);
+          }
         }
       }
       if (actor.hp <= 0 || defender.hp <= 0) break;
 
-      // 2) Familiar & Every-3-Turns Passive/Relic Cadence
+      // 2) Familiar & Every-3-Turns Passive/Relic Cadence (Chomusuke STILL protects Megumin while collapsed!)
       runTurnCadenceEffects(actor, defender, turn);
       if (actor.hp <= 0 || defender.hp <= 0) break;
 
       // 3) Flat End-of-Turn Ultimate Charge (+ultRegen/turn, uncapped → fires immediately at 100 ULT!)
-      if (actor.snap.ultRegen > 0) {
-        addUlt(actor, actor.snap.ultRegen, true);
+      const turnUltGain = actor.snap.ultRegen + actor.bonusUltRegen;
+      if (turnUltGain > 0 && actor.meguminExhaustedTurns === 0) {
+        addUlt(actor, turnUltGain, true);
       }
-      maybeFireUltimate(actor, defender, turn);
+      if (actor.meguminExhaustedTurns === 0) {
+        maybeFireUltimate(actor, defender, turn);
+      }
       if (actor.hp <= 0 || defender.hp <= 0) break;
 
       // 4) Flat Blight Curse DoT tick on defender

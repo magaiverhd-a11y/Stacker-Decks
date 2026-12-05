@@ -5,7 +5,6 @@ import {
   Copy,
   Crown,
   DoorOpen,
-  Gem,
   Layers,
   Palette,
   Plus,
@@ -93,11 +92,12 @@ interface TitleAndLobbyProps {
 }
 
 const RECOMMENDED_TREES: Record<HeroClassId, SkillTree[]> = {
-  vanguard: ['Warrior', 'Wizard', 'Thief'],
-  shadowblade: ['Thief', 'Necromancer', 'Ranger'],
-  pyromancer: ['Wizard', 'Thief', 'Necromancer'],
-  warden: ['Ranger', 'Warrior', 'Wizard'],
-  necromancer: ['Necromancer', 'Ranger', 'Warrior'],
+  vanguard: ['Warrior', 'Bloodbath', 'Wizard'],
+  shadowblade: ['Thief', 'Minstrel', 'Necromancer'],
+  pyromancer: ['Wizard', 'Explosion', 'Thief'],
+  warden: ['Ranger', 'Beastmaster', 'Warrior'],
+  necromancer: ['Necromancer', 'Witch', 'Ranger'],
+  megumin: ['Explosion', 'Beastmaster', 'Wizard'],
 };
 
 const CLASS_CARD_STYLE: Record<
@@ -114,7 +114,7 @@ const CLASS_CARD_STYLE: Record<
     activeBorder: 'border-rose-400/90 ring-1 ring-rose-400/35 shadow-lg shadow-rose-500/15',
     activeBg: 'bg-gradient-to-b from-[#25141C] to-[#151A25]',
     range: 'Melee Blink',
-    specialty: 'Speed & Crit Burst',
+    specialty: 'Crit & Extra Strikes',
   },
   pyromancer: {
     activeBorder: 'border-orange-400/90 ring-1 ring-orange-400/35 shadow-lg shadow-orange-500/15',
@@ -126,7 +126,7 @@ const CLASS_CARD_STYLE: Record<
     activeBorder: 'border-emerald-400/90 ring-1 ring-emerald-400/35 shadow-lg shadow-emerald-500/15',
     activeBg: 'bg-gradient-to-b from-[#12241D] to-[#151A25]',
     range: 'Ranged Hunter',
-    specialty: 'Familiars & Sustain',
+    specialty: 'Volleys & Companions',
   },
   necromancer: {
     activeBorder: 'border-purple-400/90 ring-1 ring-purple-400/35 shadow-lg shadow-purple-500/15',
@@ -134,13 +134,19 @@ const CLASS_CARD_STYLE: Record<
     range: 'Ranged Occult',
     specialty: 'Curse & Soul Drain',
   },
+  megumin: {
+    activeBorder: 'border-red-500/90 ring-1 ring-red-500/40 shadow-lg shadow-red-500/20',
+    activeBg: 'bg-gradient-to-b from-[#2E1114] to-[#151A25]',
+    range: 'Crimson Arch-Wizard',
+    specialty: '1-Shot Explosion & Pet',
+  },
 };
 
 const STAT_MAX = {
   maxHp: 190,
   atk: 26,
   def: 12,
-  spd: 2,
+  ultRegen: 26,
 };
 
 function StatMeterRow({
@@ -189,15 +195,7 @@ export function TitleAndLobby({
 }: TitleAndLobbyProps) {
   const { isPhone } = useLayoutMode();
   const meta = useMetaProfile();
-  const {
-    heroArtStyle,
-    skinIndex,
-    skinCount,
-    ownedSkinCount,
-    skinLabel,
-    skinAccentClass,
-    toggleHeroArtStyle,
-  } = useHeroArtStyle();
+  const { heroArtStyle } = useHeroArtStyle();
   const [playerName, setPlayerName] = useState(
     () => sessionStorage.getItem('crownfall_player_name') || 'Commander'
   );
@@ -241,54 +239,9 @@ export function TitleAndLobby({
 
   function renderChampionStageAndPicker(activeClassId: HeroClassId, notifyRoom = false) {
     const activeCls = HERO_CLASSES[activeClassId];
-    const activeHeroLv = getHeroLevelProgress(meta.heroes[activeClassId]?.exp ?? 0);
 
     return (
-      <div className="space-y-3">
-        {/* Skin & Meta Progress Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs text-slate-400 font-mono tabular-nums">
-            <span>
-              Skin <strong className="text-slate-100">S{skinIndex}</strong> ·{' '}
-              <strong className="text-slate-200 font-sans">{skinLabel}</strong>
-            </span>
-            <span className="text-slate-600">·</span>
-            <span className="text-amber-300 font-bold">
-              {activeCls.name} Lv.{activeHeroLv.level}
-            </span>
-          </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            {ownedSkinCount > 1 && (
-              <button
-                type="button"
-                onClick={() => {
-                  toggleHeroArtStyle();
-                  soundFx.cardHover();
-                }}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[34px] rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${skinAccentClass}`}
-              >
-                <RefreshCw className="w-3.5 h-3.5 shrink-0" />
-                <span>
-                  Switch ({ownedSkinCount}/{skinCount})
-                </span>
-              </button>
-            )}
-            {!notifyRoom && (
-              <button
-                type="button"
-                onClick={() => {
-                  soundFx.cardHover();
-                  setTitleHubTab('store');
-                }}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[34px] rounded-lg bg-[#161C28] hover:bg-[#20293B] border border-amber-400/40 text-xs font-semibold text-amber-200 transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums"
-              >
-                <Gem className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                <span>{meta.fragments}F · Skins</span>
-              </button>
-            )}
-          </div>
-        </div>
-
+      <div className="space-y-2">
         {/* Live Animated Dark-Fantasy Hero Stage */}
         <HeroShowcaseCanvas
           classId={activeClassId}
@@ -298,10 +251,10 @@ export function TitleAndLobby({
           compact={isPhone}
         />
 
-        {/* 5 Dark-Fantasy Champion Cards: 3 per line on phone, Picture + Explanation on Front, 1-Click Flip for Stats & Info */}
+        {/* 6 Dark-Fantasy Champion Cards: 3 per line on phone, 6 across on desktop */}
         <div
           className={`grid items-stretch ${
-            isPhone ? 'grid-cols-3 gap-1.5' : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5'
+            isPhone ? 'grid-cols-3 gap-1.5' : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2'
           }`}
         >
           {HERO_CLASS_LIST.map((cls) => {
@@ -315,7 +268,7 @@ export function TitleAndLobby({
               <div
                 key={cls.id}
                 className={`card-flip-scene ${
-                  isPhone ? 'min-h-[196px]' : 'min-h-[258px] sm:min-h-[272px]'
+                  isPhone ? 'min-h-[168px]' : 'min-h-[214px] sm:min-h-[224px]'
                 }`}
               >
                 <div
@@ -335,7 +288,7 @@ export function TitleAndLobby({
                     {/* Top Portrait + Path Crest */}
                     <div
                       className={`relative w-full overflow-hidden bg-[#090C12] shrink-0 ${
-                        isPhone ? 'aspect-[4/3.6]' : 'aspect-[4/3]'
+                        isPhone ? 'aspect-[4/3]' : 'aspect-[4/2.65]'
                       }`}
                     >
                       <img
@@ -346,12 +299,12 @@ export function TitleAndLobby({
                         className="w-full h-full object-cover object-top transition-transform duration-300 group-hover:scale-105"
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-[#0D111A] via-[#0D111A]/20 to-[#080B12]/40" />
-                      <div className={`absolute ${isPhone ? 'top-1 left-1' : 'top-2 left-2'}`}>
-                        <PathTopBadge path={startPath} size={isPhone ? 'mini' : 'big'} />
+                      <div className={`absolute ${isPhone ? 'top-1 left-1' : 'top-1.5 left-1.5'}`}>
+                        <PathTopBadge path={startPath} size="mini" />
                       </div>
                       <span
                         className={`absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/80 border border-amber-400/35 font-mono font-bold text-amber-300 tabular-nums ${
-                          isPhone ? 'text-[8px]' : 'text-[10px]'
+                          isPhone ? 'text-[8px]' : 'text-[9px]'
                         }`}
                       >
                         Lv.{getHeroLevelProgress(meta.heroes[cls.id]?.exp ?? 0).level}
@@ -361,7 +314,7 @@ export function TitleAndLobby({
                           className={`absolute inline-flex items-center justify-center rounded-md bg-amber-400 text-slate-950 font-mono font-extrabold uppercase shadow-md ${
                             isPhone
                               ? 'top-1 right-1 w-4 h-4'
-                              : 'top-2 right-2 gap-1 px-1.5 py-0.5 text-[9px] tracking-wider'
+                              : 'top-1.5 right-1.5 gap-0.5 px-1.5 py-0.5 text-[8px] tracking-wider'
                           }`}
                         >
                           <Check className="w-2.5 h-2.5 stroke-[3]" />
@@ -373,27 +326,27 @@ export function TitleAndLobby({
                     {/* Name + Short Explanation + Flip Hint */}
                     <div
                       className={`flex-1 flex flex-col justify-between min-w-0 ${
-                        isPhone ? 'p-1.5 gap-1' : 'p-2.5 gap-1.5'
+                        isPhone ? 'p-1.5 gap-0.5' : 'p-2 gap-1'
                       }`}
                     >
                       <div className="space-y-0.5 min-w-0">
                         <h3
                           className={`font-display font-bold text-slate-50 leading-tight truncate ${
-                            isPhone ? 'text-[11px]' : 'text-sm sm:text-base'
+                            isPhone ? 'text-[10px]' : 'text-xs sm:text-sm'
                           }`}
                         >
                           {cls.name}
                         </h3>
                         <div
                           className={`font-semibold truncate ${CLASS_ACCENT[cls.id]} ${
-                            isPhone ? 'text-[9px]' : 'text-[11px]'
+                            isPhone ? 'text-[8px]' : 'text-[10px]'
                           }`}
                         >
                           {cls.role}
                         </div>
                         <p
                           className={`text-slate-300 leading-snug ${
-                            isPhone ? 'text-[9px] line-clamp-3' : 'text-[11px] line-clamp-3 pt-0.5'
+                            isPhone ? 'text-[8.5px] line-clamp-2' : 'text-[10.5px] line-clamp-2'
                           }`}
                         >
                           {cls.tagline}
@@ -402,7 +355,7 @@ export function TitleAndLobby({
 
                       <div
                         className={`pt-1 border-t border-white/8 flex items-center justify-between text-slate-400 ${
-                          isPhone ? 'text-[8px]' : 'text-[10px]'
+                          isPhone ? 'text-[7.5px]' : 'text-[9.5px]'
                         }`}
                       >
                         <span className="truncate">{cStyle.specialty}</span>
@@ -468,9 +421,9 @@ export function TitleAndLobby({
                         barColor="bg-sky-400"
                       />
                       <StatMeterRow
-                        label="SPD"
-                        valueText={`${cls.baseStats.spd}/t`}
-                        pct={(cls.baseStats.spd / STAT_MAX.spd) * 100}
+                        label="ULT"
+                        valueText={`+${cls.baseStats.ultRegen}/t`}
+                        pct={(cls.baseStats.ultRegen / STAT_MAX.ultRegen) * 100}
                         barColor="bg-purple-400"
                       />
                     </div>
@@ -716,13 +669,13 @@ export function TitleAndLobby({
     );
   }
 
-  // --- TITLE SCREEN: OUT-OF-GAME HUB TABS + MATCH LAUNCH + CHAMPION SELECT ---
+  // --- TITLE SCREEN: COMPACT 1-PAGE HUB + MATCH LAUNCH + CHAMPION SELECT ---
   return (
     <div
       className={`mx-auto ${
         isPhone
-          ? 'px-2.5 py-2.5 pb-8 space-y-2.5'
-          : 'max-w-[1360px] px-4 sm:px-6 py-4 sm:py-5 space-y-4'
+          ? 'px-2 py-2 pb-4 space-y-2'
+          : 'max-w-[1360px] px-4 sm:px-6 py-2.5 sm:py-3 space-y-2.5'
       }`}
     >
       {/* Out-of-Game Hub Navigation Tabs (Play · Deck Base · Skin Store · Ranked) */}
@@ -739,7 +692,7 @@ export function TitleAndLobby({
             soundFx.cardHover();
             setTitleHubTab('play');
           }}
-          className={`inline-flex items-center justify-center gap-1 py-2 px-1.5 min-h-[38px] rounded-lg text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+          className={`inline-flex items-center justify-center gap-1 py-1.5 px-1.5 min-h-[34px] rounded-lg text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
             titleHubTab === 'play'
               ? 'bg-amber-500 text-slate-950'
               : 'text-slate-300 hover:text-white'
@@ -756,7 +709,7 @@ export function TitleAndLobby({
             soundFx.cardHover();
             setTitleHubTab('deck');
           }}
-          className={`inline-flex items-center justify-center gap-1 py-2 px-1.5 min-h-[38px] rounded-lg text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+          className={`inline-flex items-center justify-center gap-1 py-1.5 px-1.5 min-h-[34px] rounded-lg text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
             titleHubTab === 'deck'
               ? 'bg-amber-500 text-slate-950'
               : 'text-slate-300 hover:text-white'
@@ -773,7 +726,7 @@ export function TitleAndLobby({
             soundFx.cardHover();
             setTitleHubTab('store');
           }}
-          className={`inline-flex items-center justify-center gap-1 py-2 px-1.5 min-h-[38px] rounded-lg text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+          className={`inline-flex items-center justify-center gap-1 py-1.5 px-1.5 min-h-[34px] rounded-lg text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
             titleHubTab === 'store'
               ? 'bg-amber-500 text-slate-950'
               : 'text-slate-300 hover:text-white'
@@ -790,7 +743,7 @@ export function TitleAndLobby({
             soundFx.cardHover();
             setTitleHubTab('ranked');
           }}
-          className={`inline-flex items-center justify-center gap-1 py-2 px-1.5 min-h-[38px] rounded-lg text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+          className={`inline-flex items-center justify-center gap-1 py-1.5 px-1.5 min-h-[34px] rounded-lg text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
             titleHubTab === 'ranked'
               ? 'bg-amber-500 text-slate-950'
               : 'text-slate-300 hover:text-white'
@@ -828,9 +781,9 @@ export function TitleAndLobby({
         />
       ) : (
         <>
-          {/* TOP BAR: ALL 3 STARTING MATCH BUTTONS IN ONE SINGLE LINE */}
-          <div className="bg-[#141923] border border-white/10 rounded-xl p-3 space-y-3">
-            <div className="grid grid-cols-3 gap-2">
+          {/* TOP BAR: ALL 3 STARTING MATCH BUTTONS IN ONE COMPACT ROW */}
+          <div className="bg-[#141923] border border-white/10 rounded-xl p-2 space-y-2">
+            <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
               <button
                 type="button"
                 disabled={!connected}
@@ -843,10 +796,10 @@ export function TitleAndLobby({
                     getDeckLoadoutFor(selectedClass)
                   )
                 }
-                className="inline-flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-2.5 min-h-[46px] rounded-xl bg-amber-500 hover:bg-amber-400 active:scale-[0.985] disabled:opacity-50 text-slate-950 font-bold text-xs sm:text-sm transition-all cursor-pointer whitespace-nowrap shadow-lg shadow-amber-500/15"
+                className="inline-flex items-center justify-center gap-1.5 px-2 sm:px-4 py-2 min-h-[40px] rounded-lg bg-amber-500 hover:bg-amber-400 active:scale-[0.985] disabled:opacity-50 text-slate-950 font-bold text-[11px] sm:text-sm transition-all cursor-pointer whitespace-nowrap shadow-md shadow-amber-500/15"
               >
                 <Bot className="w-4 h-4 shrink-0" />
-                <span className="truncate">Play vs Bots</span>
+                <span className="truncate">{isPhone ? 'vs Bots' : 'Play vs Bots'}</span>
               </button>
 
               <button
@@ -860,94 +813,89 @@ export function TitleAndLobby({
                     getDeckLoadoutFor(selectedClass)
                   )
                 }
-                className="inline-flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-2.5 min-h-[46px] rounded-xl bg-sky-500/20 hover:bg-sky-500/30 active:scale-[0.985] disabled:opacity-50 text-sky-200 font-bold text-xs sm:text-sm border border-sky-400/40 transition-all cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-1.5 px-2 sm:px-4 py-2 min-h-[40px] rounded-lg bg-sky-500/20 hover:bg-sky-500/30 active:scale-[0.985] disabled:opacity-50 text-sky-200 font-bold text-[11px] sm:text-sm border border-sky-400/40 transition-all cursor-pointer whitespace-nowrap"
               >
                 <Search className="w-4 h-4 shrink-0 text-sky-300" />
-                <span className="truncate">Search for Opponent</span>
+                <span className="truncate">{isPhone ? 'Match' : 'Search Opponent'}</span>
               </button>
 
-          <button
-            type="button"
-            disabled={!connected}
-            onClick={() => {
-              const next = !showRoomPanel;
-              setShowRoomPanel(next);
-              if (next) onRefreshRooms();
-            }}
-            className={`inline-flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-2.5 min-h-[46px] rounded-xl active:scale-[0.985] disabled:opacity-50 font-semibold text-xs sm:text-sm border transition-all cursor-pointer whitespace-nowrap ${
-              showRoomPanel
-                ? 'bg-amber-500/15 border-amber-400/60 text-amber-200'
-                : 'bg-[#1F2735] hover:bg-[#293345] border-white/12 text-slate-100'
-            }`}
-          >
-            <DoorOpen className="w-4 h-4 shrink-0 text-amber-400" />
-            <span className="truncate">Create / Join Room</span>
-          </button>
-        </div>
-
-        {/* Compact Hero Name & Arena Size Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-white/8">
-          <div className="flex items-center gap-2 min-w-[200px] flex-1 max-w-xs">
-            <label
-              htmlFor="hero-name-input"
-              className="text-xs font-medium text-slate-400 whitespace-nowrap"
-            >
-              Hero Name
-            </label>
-            <input
-              id="hero-name-input"
-              type="text"
-              maxLength={18}
-              value={playerName}
-              onChange={(e) => setPlayerName(e.target.value)}
-              placeholder="Enter your name"
-              className="flex-1 min-w-0 px-3 py-1.5 min-h-[36px] rounded-lg bg-[#0B0F15] border border-white/12 text-xs sm:text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
-            />
-          </div>
-
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-medium text-slate-400 whitespace-nowrap">Arena Size</span>
-            <div className="flex items-center gap-1 p-0.5 bg-[#0B0F15] rounded-lg border border-white/8">
-              {[4, 6, 8].map((sz) => (
-                <button
-                  key={sz}
-                  type="button"
-                  onClick={() => setMatchSize(sz)}
-                  className={`px-2.5 py-1 min-h-[32px] text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                    matchSize === sz
-                      ? 'bg-amber-500/20 text-amber-300 font-semibold border border-amber-400/40'
-                      : 'text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  {sz}P
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Collapsible Create / Join Room Drawer */}
-        {showRoomPanel && (
-          <div className="pt-3 border-t border-white/10 grid grid-cols-1 md:grid-cols-2 gap-3">
-            <div className="rounded-lg bg-[#0D1117] border border-white/8 p-3 flex flex-col justify-between gap-2.5">
-              <div>
-                <div className="text-xs font-bold text-slate-100">Host Private or Public Room</div>
-                <p className="text-[11px] text-slate-400 mt-0.5">
-                  Share your 4-letter code with friends or fill empty seats with AI bots.
-                </p>
-              </div>
               <button
                 type="button"
                 disabled={!connected}
-                onClick={() =>
-                  onCreateRoom(
-                    playerName,
-                    selectedClass,
-                    matchSize,
-                    false,
-                    getDeckLoadoutFor(selectedClass)
-                  )
-                }
+                onClick={() => {
+                  const next = !showRoomPanel;
+                  setShowRoomPanel(next);
+                  if (next) onRefreshRooms();
+                }}
+                className={`inline-flex items-center justify-center gap-1.5 px-2 sm:px-4 py-2 min-h-[40px] rounded-lg active:scale-[0.985] disabled:opacity-50 font-semibold text-[11px] sm:text-sm border transition-all cursor-pointer whitespace-nowrap ${
+                  showRoomPanel
+                    ? 'bg-amber-500/15 border-amber-400/60 text-amber-200'
+                    : 'bg-[#1F2735] hover:bg-[#293345] border-white/12 text-slate-100'
+                }`}
+              >
+                <DoorOpen className="w-4 h-4 shrink-0 text-amber-400" />
+                <span className="truncate">{isPhone ? 'Room' : 'Create / Join Room'}</span>
+              </button>
+            </div>
+
+            {/* Collapsible Create / Join Room Drawer (Name & Arena Size tucked cleanly inside) */}
+            {showRoomPanel && (
+              <div className="pt-2.5 border-t border-white/10 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-[180px] flex-1 max-w-xs">
+                    <label
+                      htmlFor="hero-name-input"
+                      className="text-xs font-medium text-slate-400 whitespace-nowrap"
+                    >
+                      Name
+                    </label>
+                    <input
+                      id="hero-name-input"
+                      type="text"
+                      maxLength={18}
+                      value={playerName}
+                      onChange={(e) => setPlayerName(e.target.value)}
+                      placeholder="Enter your name"
+                      className="flex-1 min-w-0 px-2.5 py-1 min-h-[32px] rounded-lg bg-[#0B0F15] border border-white/12 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+                    />
+                  </div>
+                  <div className="flex items-center gap-1 p-0.5 bg-[#0B0F15] rounded-lg border border-white/8">
+                    {[4, 6, 8].map((sz) => (
+                      <button
+                        key={sz}
+                        type="button"
+                        onClick={() => setMatchSize(sz)}
+                        className={`px-2 py-1 min-h-[28px] text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                          matchSize === sz
+                            ? 'bg-amber-500/20 text-amber-300 font-semibold border border-amber-400/40'
+                            : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        {sz}P
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                  <div className="rounded-lg bg-[#0D1117] border border-white/8 p-3 flex flex-col justify-between gap-2.5">
+                    <div>
+                      <div className="text-xs font-bold text-slate-100">Host Private or Public Room</div>
+                      <p className="text-[11px] text-slate-400 mt-0.5">
+                        Share your 4-letter code with friends or fill empty seats with AI bots.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={!connected}
+                      onClick={() =>
+                        onCreateRoom(
+                          playerName,
+                          selectedClass,
+                          matchSize,
+                          false,
+                          getDeckLoadoutFor(selectedClass)
+                        )
+                      }
                 className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[40px] rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-bold text-xs transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Users className="w-4 h-4 shrink-0" />
@@ -1032,6 +980,7 @@ export function TitleAndLobby({
                   ))}
                 </div>
               )}
+              </div>
             </div>
           </div>
         )}

@@ -1,40 +1,19 @@
 import { CSSProperties, useEffect, useRef, useState } from 'react';
 import {
-  Anvil,
   ArrowLeft,
-  ArrowRight,
-  BookOpen,
-  Check,
   Coins,
   Crown,
-  Dices,
-  Flame,
-  Gem,
-  GitMerge,
-  Hammer,
   Heart,
-  HeartPulse,
-  PawPrint,
-  ScrollText,
-  Sparkles,
-  Store,
-  Trash2,
+  Landmark,
   TrendingUp,
 } from 'lucide-react';
-import { RARITY_BORDER, RARITY_HEX, RARITY_TEXT, TREE_STYLE } from '../client/assets';
+import { RARITY_HEX, RARITY_TEXT, TREE_STYLE } from '../client/assets';
 import { useLayoutMode } from '../client/layoutMode';
 import { soundFx } from '../client/sound';
 import {
-  COMPANION_CATALOG,
-  computeGambleOdds,
-  formatBonusLine,
-  getRelicUpgradeCost,
-  getRelicUpgradeMaterialCost,
-  hasClassAffinity,
   MAX_TURN_CARD_STACKS,
   MAX_TURN_SLOTS,
   PREP_SKILL_CATALOG,
-  RARITY_ORDER,
   SKILL_CATALOG,
   TURN_CARD_CATALOG,
   ULTIMATE_CHOICE_CATALOG,
@@ -45,10 +24,9 @@ import {
   CompanionId,
   PlayerState,
   PrepSkillId,
-  RelicItem,
   RoomState,
   RoundStep,
-  ShopItemOffer,
+  ShopDestinationId,
   SkillId,
   StageCard,
   TransmuteSkillInput,
@@ -56,7 +34,6 @@ import {
   TurnCardId,
   UltimateChoiceId,
 } from '../shared/gameTypes';
-import { FamiliarThemeIcon, RelicCategoryIcon } from './AffinityIcons';
 import {
   CARD_ROLE_STYLE,
   CardArtBanner,
@@ -68,16 +45,22 @@ import { CombatStageCanvas } from './CombatStageCanvas';
 import { PreparationStudio } from './PreparationStudio';
 import { ScreenTransitionKind } from './RoundTransitionOverlay';
 import {
+  BlacksmithForgePanel,
   CursedDicePitPanel,
+  FortuneAltarPanel,
+  MerchantShopPanel,
   RelicRoulettePanel,
   ScrapStationPanel,
+  ShopResultShowcase,
 } from './ShopStationsPanel';
 import {
   ClaimedChoiceFx,
+  HeroCheerFx,
   IdleStageMode,
   TurnSceneCanvas,
   UpgradeBurstFx,
 } from './TurnSceneCanvas';
+import { buildStageCardLedgerSpec, LedgerCardBody } from './LedgerCardBody';
 
 interface StageMapPanelProps {
   room: RoomState;
@@ -102,6 +85,8 @@ interface StageMapPanelProps {
   onRemoveCompanionSlot: (slotIndex: number) => void;
   onBackToShopTrip: () => void;
   onBuyShopItem: (itemId: string) => void;
+  onRerollShop: () => void;
+  onBankSkipShop: () => void;
   onTransmuteShopSkills: (skills: TransmuteSkillInput[]) => void;
   onCloseShop: () => void;
   onScrapStationRelic: (relicId: string) => void;
@@ -153,6 +138,8 @@ export function StageMapPanel({
   onRemoveCompanionSlot,
   onBackToShopTrip,
   onBuyShopItem,
+  onRerollShop,
+  onBankSkipShop,
   onTransmuteShopSkills,
   onCloseShop,
   onScrapStationRelic,
@@ -178,23 +165,31 @@ export function StageMapPanel({
   const { isPhone } = useLayoutMode();
   const [pveDone, setPveDone] = useState(true);
   const [pveKoReached, setPveKoReached] = useState(true);
-  const [wager, setWager] = useState<number>(20);
-  const [mergeSourceId, setMergeSourceId] = useState<string | null>(null);
-  const [selectedShopItemId, setSelectedShopItemId] = useState<string | null>(null);
+  const [awaitingPveCombat, setAwaitingPveCombat] = useState(false);
+  const [awaitingShopReceipt, setAwaitingShopReceipt] = useState(false);
+  const [pendingShopReceipt, setPendingShopReceipt] = useState<TurnActionOutcome | null>(null);
+  const [stationReceipt, setStationReceipt] = useState<TurnActionOutcome | null>(null);
   const [revealedCount, setRevealedCount] = useState<number>(3);
   const [pickingCardId, setPickingCardId] = useState<string | null>(null);
   const [hoveredChoiceIdx, setHoveredChoiceIdx] = useState<number | null>(null);
   const [upgradeBurst, setUpgradeBurst] = useState<UpgradeBurstFx | null>(null);
   const [claimedChoiceFx, setClaimedChoiceFx] = useState<ClaimedChoiceFx | null>(null);
+  const [cheerFx, setCheerFx] = useState<HeroCheerFx | null>(null);
   const pvePostTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pveSafetyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const shopReceiptSafetyRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const upgradeBurstTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cheerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const upgradeSeqRef = useRef(0);
   const claimSeqRef = useRef(0);
+  const cheerSeqRef = useRef(0);
+  const lastActiveShopIdRef = useRef<ShopDestinationId | null>(null);
   const lastHoveredCardIdRef = useRef<string | null>(null);
   const lastStepTransitionRef = useRef<string>('');
   const lastStationTransitionRef = useRef<string>('');
   const lastFightTransitionIdRef = useRef<string>('');
+  const lastHandledOutcomeIdRef = useRef<string>('');
 
   const roundStep: RoundStep = me.roundStep ?? 'prepare';
   const inPreFightPrep = roundStep === 'pre_fight_prep';
@@ -205,6 +200,8 @@ export function StageMapPanel({
   const inInteractiveStation = Boolean(
     me.activeShop || me.activeBlacksmith || me.activeGamble || me.activeScrap
   );
+  const pveLocked = awaitingPveCombat || !pveDone;
+  const shopReceiptHolding = Boolean(pendingShopReceipt || awaitingShopReceipt);
 
   // Stagger-flip the 3 tabletop choice cards face-up whenever a new hand is dealt
   useEffect(() => {
@@ -215,7 +212,14 @@ export function StageMapPanel({
     setPickingCardId(null);
     lastHoveredCardIdRef.current = null;
 
-    if (!handKey || !pveDone || inPreparePause || inPreFightPrep || inInteractiveStation) {
+    if (
+      !handKey ||
+      pveLocked ||
+      shopReceiptHolding ||
+      inPreparePause ||
+      inPreFightPrep ||
+      inInteractiveStation
+    ) {
       return;
     }
 
@@ -229,7 +233,7 @@ export function StageMapPanel({
       clearTimeout(t2);
       clearTimeout(t3);
     };
-  }, [handKey, pveDone, inPreparePause, inPreFightPrep, inInteractiveStation]);
+  }, [handKey, pveLocked, shopReceiptHolding, inPreparePause, inPreFightPrep, inInteractiveStation]);
 
   function getCardAccentHex(card: StageCard): string {
     if (card.offeredRelic) {
@@ -273,6 +277,15 @@ export function StageMapPanel({
     }
   }
 
+  function triggerHeroCheer(accent = '#fbbf24', label?: string) {
+    const fx: HeroCheerFx = { id: ++cheerSeqRef.current, accent, label };
+    setCheerFx(fx);
+    if (cheerTimerRef.current) clearTimeout(cheerTimerRef.current);
+    cheerTimerRef.current = setTimeout(() => {
+      setCheerFx((cur) => (cur?.id === fx.id ? null : cur));
+    }, 1400);
+  }
+
   function triggerUpgradeBurst(
     title: string,
     badge: string,
@@ -285,14 +298,24 @@ export function StageMapPanel({
     }
     const fx: UpgradeBurstFx = { id: ++upgradeSeqRef.current, title, badge, accent };
     setUpgradeBurst(fx);
+    triggerHeroCheer(accent, '★');
     if (upgradeBurstTimerRef.current) clearTimeout(upgradeBurstTimerRef.current);
     upgradeBurstTimerRef.current = setTimeout(() => {
       setUpgradeBurst((cur) => (cur?.id === fx.id ? null : cur));
     }, 1350);
   }
 
+  function beginAwaitingShopReceipt() {
+    setAwaitingShopReceipt(true);
+    if (shopReceiptSafetyRef.current) clearTimeout(shopReceiptSafetyRef.current);
+    shopReceiptSafetyRef.current = setTimeout(() => {
+      shopReceiptSafetyRef.current = null;
+      setAwaitingShopReceipt(false);
+    }, 3200);
+  }
+
   function handleSelectChoiceCard(card: StageCard, cardIdx: number) {
-    if (pickingCardId || !pveDone) return;
+    if (pickingCardId || pveLocked) return;
     if (card.kind === 'battle' && !sequenceReady) return;
     setPickingCardId(card.id);
 
@@ -362,23 +385,43 @@ export function StageMapPanel({
       soundFx.relicClaim('epic');
       triggerUpgradeBurst(card.title, 'BLESSING CLAIMED', '#fbbf24', 2, false);
     } else {
-      // Fight / Shop Trip / Station card — brisk lock-in before screen transition
+      // Fight / Shop Trip / Station road choice — let the Hero visibly march down the chosen path!
       soundFx.cardSelect(Boolean(card.isRare));
-      holdMs = 260;
+      holdMs = 450;
     }
 
     if (pickTimerRef.current) clearTimeout(pickTimerRef.current);
     pickTimerRef.current = setTimeout(() => {
       pickTimerRef.current = null;
+      if (card.kind === 'battle') {
+        // Lock Victory Spoils strictly BEFORE room:state arrives so spoils NEVER flash prior to PvE combat!
+        setAwaitingPveCombat(true);
+        setPveDone(false);
+        setPveKoReached(false);
+        onPvePlayingChange?.(true);
+        if (pveSafetyTimerRef.current) clearTimeout(pveSafetyTimerRef.current);
+        pveSafetyTimerRef.current = setTimeout(() => {
+          pveSafetyTimerRef.current = null;
+          setAwaitingPveCombat(false);
+        }, 4500);
+      }
       onPickCard(card.id);
     }, holdMs);
   }
 
-  // Reset fight/merge states on new stage
+  // Reset fight/shop receipt states on new stage
   useEffect(() => {
     if (pvePostTimerRef.current) {
       clearTimeout(pvePostTimerRef.current);
       pvePostTimerRef.current = null;
+    }
+    if (pveSafetyTimerRef.current) {
+      clearTimeout(pveSafetyTimerRef.current);
+      pveSafetyTimerRef.current = null;
+    }
+    if (shopReceiptSafetyRef.current) {
+      clearTimeout(shopReceiptSafetyRef.current);
+      shopReceiptSafetyRef.current = null;
     }
     if (pickTimerRef.current) {
       clearTimeout(pickTimerRef.current);
@@ -386,7 +429,10 @@ export function StageMapPanel({
     }
     setPveDone(true);
     setPveKoReached(true);
-    setMergeSourceId(null);
+    setAwaitingPveCombat(false);
+    setAwaitingShopReceipt(false);
+    setPendingShopReceipt(null);
+    setStationReceipt(null);
     setPickingCardId(null);
     onPvePlayingChange?.(false);
     onDismissOutcome();
@@ -396,19 +442,15 @@ export function StageMapPanel({
   useEffect(() => {
     return () => {
       if (pvePostTimerRef.current) clearTimeout(pvePostTimerRef.current);
+      if (pveSafetyTimerRef.current) clearTimeout(pveSafetyTimerRef.current);
+      if (shopReceiptSafetyRef.current) clearTimeout(shopReceiptSafetyRef.current);
       if (pickTimerRef.current) clearTimeout(pickTimerRef.current);
       if (upgradeBurstTimerRef.current) clearTimeout(upgradeBurstTimerRef.current);
+      if (cheerTimerRef.current) clearTimeout(cheerTimerRef.current);
     };
   }, []);
 
-  // Clear merge selection when leaving Blacksmith
-  useEffect(() => {
-    if (!me.activeBlacksmith) {
-      setMergeSourceId(null);
-    }
-  }, [Boolean(me.activeBlacksmith)]);
-
-  // Track active PvE combat animation on the top stage
+  // Track active PvE combat animation AND capture shop / gamble / forge / scrap receipts
   useEffect(() => {
     if (pvePostTimerRef.current) {
       clearTimeout(pvePostTimerRef.current);
@@ -416,58 +458,105 @@ export function StageMapPanel({
     }
 
     if (!latestOutcome) {
-      setPveDone(true);
-      setPveKoReached(true);
-      onPvePlayingChange?.(false);
+      if (!awaitingPveCombat) {
+        setPveDone(true);
+        setPveKoReached(true);
+        onPvePlayingChange?.(false);
+      }
       return;
     }
 
-    const hasCombat = Boolean(latestOutcome.pveCombat);
-    setPveDone(!hasCombat);
-    setPveKoReached(!hasCombat);
-    onPvePlayingChange?.(hasCombat);
+    if (lastHandledOutcomeIdRef.current === latestOutcome.id) {
+      return;
+    }
+    lastHandledOutcomeIdRef.current = latestOutcome.id;
 
-    if (latestOutcome.leveledUp && !hasCombat) {
+    const hasCombat = Boolean(latestOutcome.pveCombat);
+    if (hasCombat) {
+      if (pveSafetyTimerRef.current) {
+        clearTimeout(pveSafetyTimerRef.current);
+        pveSafetyTimerRef.current = null;
+      }
+      setAwaitingPveCombat(false);
+      setPveDone(false);
+      setPveKoReached(false);
+      onPvePlayingChange?.(true);
+
+      if (latestOutcome.id !== lastFightTransitionIdRef.current) {
+        lastFightTransitionIdRef.current = latestOutcome.id;
+        const enemyName = latestOutcome.pveCombat?.right.name ?? 'Wild Monster';
+        onTriggerScreenTransition?.({
+          kind: 'fight',
+          kicker: `Stage ${room.stage} · Wild Fight`,
+          title: 'BATTLE',
+          subtitle: `vs ${enemyName}`,
+        });
+      }
+      return;
+    }
+
+    // Non-combat outcomes: route to Shop Result Showcase (closing shops) OR Live Station Receipt (multi-action workshops)
+    if (
+      latestOutcome.actionType === 'merchant_shop' ||
+      latestOutcome.actionType === 'gamble_shrine'
+    ) {
+      if (shopReceiptSafetyRef.current) {
+        clearTimeout(shopReceiptSafetyRef.current);
+        shopReceiptSafetyRef.current = null;
+      }
+      setAwaitingShopReceipt(false);
+      setPendingShopReceipt(latestOutcome);
+      if (latestOutcome.relicFound && latestOutcome.success) {
+        soundFx.relicClaim(latestOutcome.relicFound.rarity);
+        triggerHeroCheer(RARITY_HEX[latestOutcome.relicFound.rarity] ?? '#fbbf24', '★');
+      } else if (latestOutcome.success) {
+        soundFx.loot();
+        triggerHeroCheer('#34d399', '★');
+      }
+    } else if (
+      latestOutcome.actionType === 'blacksmith_forge' ||
+      latestOutcome.actionType === 'scrap_station'
+    ) {
+      setStationReceipt(latestOutcome);
+      if (latestOutcome.relicFound) {
+        soundFx.relicClaim(latestOutcome.relicFound.rarity);
+        triggerHeroCheer(RARITY_HEX[latestOutcome.relicFound.rarity] ?? '#fb923c', '★');
+      } else if (latestOutcome.success) {
+        triggerHeroCheer('#fbbf24', '★');
+      }
+    } else if (latestOutcome.leveledUp) {
       soundFx.levelUp();
     } else if (latestOutcome.sceneKind === 'forge') {
       soundFx.forge();
-    } else if (latestOutcome.relicFound && !hasCombat) {
+    } else if (latestOutcome.relicFound) {
       soundFx.loot();
-    }
-
-    if (hasCombat && latestOutcome.id !== lastFightTransitionIdRef.current) {
-      lastFightTransitionIdRef.current = latestOutcome.id;
-      const enemyName = latestOutcome.pveCombat?.right.name ?? 'Wild Monster';
-      onTriggerScreenTransition?.({
-        kind: 'fight',
-        kicker: `Stage ${room.stage} · Wild Fight`,
-        title: 'BATTLE',
-        subtitle: `vs ${enemyName}`,
-      });
     }
   }, [latestOutcome?.id]);
 
-  // Screen transitions when entering Preparation, Victory Spoils, or Camp Stations
+  // Screen transitions when entering Preparation, Victory Spoils (STRICTLY AFTER FIGHT!), or Camp Stations
   useEffect(() => {
-    const stepKey = `${room.stage}:${roundStep}:${pveDone}`;
+    const canRevealStep = !pveLocked && !shopReceiptHolding;
+    const stepKey = `${room.stage}:${roundStep}:${canRevealStep}`;
     if (lastStepTransitionRef.current === stepKey) return;
     lastStepTransitionRef.current = stepKey;
 
-    if (roundStep === 'pre_fight_prep' && pveDone) {
+    if (!canRevealStep) return;
+
+    if (roundStep === 'pre_fight_prep') {
       onTriggerScreenTransition?.({
         kind: 'prep',
         kicker: 'Pre-Fight War Table',
         title: 'PREPARATION',
         subtitle: 'Set Your Combat Loop & Relics',
       });
-    } else if (roundStep === 'prepare' && pveDone) {
+    } else if (roundStep === 'prepare') {
       onTriggerScreenTransition?.({
         kind: 'prep',
         kicker: `Round ${room.stage} · Final Check`,
         title: '1V1 PREPARATION',
         subtitle: 'Finalize Deck Before the Duel',
       });
-    } else if (roundStep === 'relic_reward' && pveDone) {
+    } else if (roundStep === 'relic_reward') {
       const isLoss = me.pendingFightOutcome === 'loss';
       onTriggerScreenTransition?.({
         kind: 'spoils',
@@ -476,7 +565,14 @@ export function StageMapPanel({
         subtitle: isLoss ? 'Salvage What You Can' : 'Claim Your Relic or Ally',
       });
     }
-  }, [room.stage, roundStep, pveDone, me.pendingFightOutcome, onTriggerScreenTransition]);
+  }, [
+    room.stage,
+    roundStep,
+    pveLocked,
+    shopReceiptHolding,
+    me.pendingFightOutcome,
+    onTriggerScreenTransition,
+  ]);
 
   useEffect(() => {
     const stationKey = me.activeShop
@@ -490,10 +586,12 @@ export function StageMapPanel({
             : '';
     if (!stationKey) {
       lastStationTransitionRef.current = '';
+      setStationReceipt(null);
       return;
     }
     if (lastStationTransitionRef.current === stationKey) return;
     lastStationTransitionRef.current = stationKey;
+    setStationReceipt(null);
 
     const title =
       me.activeShop?.title ??
@@ -522,27 +620,6 @@ export function StageMapPanel({
     onTriggerScreenTransition,
   ]);
 
-  // Initialize sensible default wager whenever Fortune Gamble Altar opens
-  useEffect(() => {
-    if (!me.activeGamble) return;
-    const minW = Math.min(me.gold, me.activeGamble.minWager);
-    const suggested = Math.max(minW, Math.min(me.gold, Math.round(me.gold * 0.55)));
-    setWager(suggested);
-  }, [Boolean(me.activeGamble), me.activeGamble?.stage]);
-
-  useEffect(() => {
-    if (!me.activeGamble) return;
-    const minW = Math.min(me.gold, me.activeGamble.minWager);
-    setWager((prev) => Math.max(minW, Math.min(me.gold, prev)));
-  }, [me.gold, Boolean(me.activeGamble)]);
-
-  // Manual 1v1 start: do NOT auto-launch the Arena so players can arrange slots, relics, and stance before fighting.
-
-  // Reset selected shop item whenever shop changes
-  useEffect(() => {
-    setSelectedShopItemId(null);
-  }, [me.activeShop?.title, Boolean(me.activeShop)]);
-
   // Auto-leave Shop if every stocked item is purchased
   useEffect(() => {
     if (!me.activeShop) return;
@@ -558,36 +635,8 @@ export function StageMapPanel({
     me.lastComebackBonus && me.lastComebackBonus.stage === room.stage - 1
       ? me.lastComebackBonus
       : null;
-
-  function renderShopItemIcon(item: ShopItemOffer) {
-    switch (item.kind) {
-      case 'relic':
-        return item.relic ? (
-          <RelicCategoryIcon category={item.relic.category} className="w-4 h-4" />
-        ) : (
-          <Gem className="w-4 h-4 text-amber-300" />
-        );
-      case 'companion_pack':
-        return item.companionId ? (
-          <FamiliarThemeIcon companionId={item.companionId} className="w-4 h-4" />
-        ) : (
-          <PawPrint className="w-4 h-4 text-cyan-300" />
-        );
-      case 'forge_pack':
-        return <Anvil className="w-4 h-4 text-orange-300" />;
-      case 'exp_scroll':
-        return <ScrollText className="w-4 h-4 text-sky-300" />;
-      case 'war_tonic':
-        return <Flame className="w-4 h-4 text-orange-300" />;
-      case 'crown_salve':
-        return <HeartPulse className="w-4 h-4 text-emerald-300" />;
-      case 'skill_tome':
-      case 'passive_skill':
-        return <BookOpen className="w-4 h-4 text-violet-300" />;
-      case 'active_card':
-        return <Sparkles className="w-4 h-4 text-rose-300" />;
-    }
-  }
+  const recentBankPayout =
+    me.lastBankPayout && me.lastBankPayout.stage === room.stage ? me.lastBankPayout : null;
 
   function getCardAccent(card: StageCard): {
     border: string;
@@ -669,10 +718,15 @@ export function StageMapPanel({
         const cardGain = card.pathCardGain ?? (card.pathIsOwned ? 4 : 2);
         const topBarByPath: Record<BuildPathId, string> = {
           Warrior: 'bg-sky-400',
+          Bloodbath: 'bg-red-400',
           Thief: 'bg-yellow-400',
+          Minstrel: 'bg-pink-400',
           Ranger: 'bg-emerald-400',
+          Beastmaster: 'bg-lime-400',
           Wizard: 'bg-amber-400',
-          Necromancer: 'bg-fuchsia-400',
+          Explosion: 'bg-orange-400',
+          Necromancer: 'bg-purple-400',
+          Witch: 'bg-fuchsia-400',
         };
         return {
           border: `${
@@ -945,44 +999,7 @@ export function StageMapPanel({
     }
   }
 
-  // Helpers for the Master Blacksmith Forge panel
   const allRelics = [...me.equippedRelics, ...me.relicBag];
-  const mergeSource = mergeSourceId
-    ? allRelics.find((r) => r.id === mergeSourceId) ?? null
-    : null;
-  const rarityCounts: Record<string, number> = {};
-  for (const r of allRelics) {
-    rarityCounts[r.rarity] = (rarityCounts[r.rarity] ?? 0) + 1;
-  }
-
-  function nextRarityLabel(rarity: RelicItem['rarity']): string {
-    const idx = RARITY_ORDER.indexOf(rarity);
-    if (idx < 0 || idx >= RARITY_ORDER.length - 1) return 'Legendary+';
-    return RARITY_ORDER[idx + 1];
-  }
-
-  function handleBlacksmithMergeClick(relic: RelicItem) {
-    if (!mergeSource) {
-      setMergeSourceId(relic.id);
-      return;
-    }
-    if (mergeSource.id === relic.id) {
-      setMergeSourceId(null);
-      return;
-    }
-    if (mergeSource.rarity === relic.rarity) {
-      triggerUpgradeBurst(
-        mergeSource.name,
-        `FUSED · ${nextRarityLabel(mergeSource.rarity).toUpperCase()}`,
-        '#38bdf8',
-        3
-      );
-      onMergeRelics(mergeSource.id, relic.id);
-      setMergeSourceId(null);
-    } else {
-      setMergeSourceId(relic.id);
-    }
-  }
 
   // Decide what the TOP Fight / Game Stage displays above the card choices
   const isSkillPickStep =
@@ -990,9 +1007,27 @@ export function StageMapPanel({
     roundStep === 'skill_1' ||
     roundStep === 'skill_2' ||
     roundStep === 'skill_3' ||
-    roundStep === 'slot_unlock' ||
-    roundStep === 'shop_trip' ||
-    roundStep === 'shop';
+    roundStep === 'slot_unlock';
+  const isShopChoiceStep = roundStep === 'shop_trip' || roundStep === 'shop';
+
+  const liveShopId: ShopDestinationId | null = me.activeBlacksmith
+    ? 'master_forge'
+    : me.activeScrap
+      ? me.activeScrap.mode
+      : me.activeShop
+        ? me.activeShop.variant === 'academy' || me.activeShop.title.toLowerCase().includes('academy')
+          ? 'arcane_academy'
+          : 'marketplace_caravan'
+        : me.activeGamble
+          ? me.activeGamble.mode
+          : null;
+  if (liveShopId) {
+    lastActiveShopIdRef.current = liveShopId;
+  } else if (!shopReceiptHolding) {
+    lastActiveShopIdRef.current = null;
+  }
+  const activeShopId: ShopDestinationId | null =
+    liveShopId ?? (shopReceiptHolding ? lastActiveShopIdRef.current : null);
 
   const idleMode: IdleStageMode = me.activeBlacksmith
     ? 'blacksmith'
@@ -1004,18 +1039,26 @@ export function StageMapPanel({
         ? 'shop'
         : me.activeGamble
           ? 'gamble'
-          : roundStep === 'relic_reward'
-            ? 'relic_vault'
-            : roundStep === 'fight'
-              ? 'fight_select'
-              : isSkillPickStep
-                ? 'skill_draft'
-                : 'camp';
+          : pendingShopReceipt
+            ? 'shop'
+            : roundStep === 'relic_reward' && !pveLocked
+              ? 'relic_vault'
+              : roundStep === 'fight' || awaitingPveCombat
+                ? 'fight_select'
+                : isShopChoiceStep
+                  ? 'shop_select'
+                  : isSkillPickStep
+                    ? 'skill_draft'
+                    : 'camp';
   const showInlinePveCombat = Boolean(
-    !inInteractiveStation && latestOutcome?.sceneKind === 'hunt' && latestOutcome.pveCombat
+    !inInteractiveStation && !pveDone && latestOutcome?.sceneKind === 'hunt' && latestOutcome.pveCombat
   );
   const showPrepStudioFullScreen = Boolean(
-    (inPreFightPrep || inPreparePause || deckOpen) && !inInteractiveStation && !showInlinePveCombat
+    (inPreFightPrep || inPreparePause || deckOpen) &&
+      !inInteractiveStation &&
+      !showInlinePveCombat &&
+      !pveLocked &&
+      !shopReceiptHolding
   );
   const prepMode = inPreparePause
     ? 'pre_arena'
@@ -1091,9 +1134,9 @@ export function StageMapPanel({
           me={me}
           stage={room.stage}
           biomeHue={room.stageTheme.biomeHue}
-          editable={!inInteractiveStation && pveDone}
+          editable={!inInteractiveStation && !pveLocked}
           prepMode={prepMode}
-          pveDone={pveDone}
+          pveDone={!pveLocked}
           onExitPreview={onCloseDeck}
           onProceedToFight={() => {
             soundFx.cardHover();
@@ -1126,23 +1169,31 @@ export function StageMapPanel({
                 if (pvePostTimerRef.current) clearTimeout(pvePostTimerRef.current);
                 pvePostTimerRef.current = setTimeout(() => {
                   setPveDone(true);
+                  setAwaitingPveCombat(false);
                   onPvePlayingChange?.(false);
                   if (latestOutcome.leveledUp) soundFx.levelUp();
                   else if (latestOutcome.relicFound) soundFx.loot();
+                  onDismissOutcome();
                 }, 1050);
               }}
             />
           ) : showGameScene ? (
             <TurnSceneCanvas
               outcome={
-                inInteractiveStation ||
-                isSkillPickStep ||
-                roundStep === 'relic_reward' ||
-                roundStep === 'fight'
-                  ? null
-                  : latestOutcome
+                pendingShopReceipt
+                  ? pendingShopReceipt
+                  : inInteractiveStation ||
+                      isSkillPickStep ||
+                      isShopChoiceStep ||
+                      roundStep === 'relic_reward' ||
+                      roundStep === 'fight' ||
+                      awaitingPveCombat
+                    ? null
+                    : latestOutcome
               }
               idleMode={idleMode}
+              activeShopId={activeShopId}
+              compact={inInteractiveStation || shopReceiptHolding}
               heroClassId={me.classId}
               heroSkills={me.skills}
               companion={me.companion}
@@ -1152,622 +1203,121 @@ export function StageMapPanel({
               hoveredChoiceIndex={hoveredChoiceIdx}
               upgradeBurst={upgradeBurst}
               claimedChoiceFx={claimedChoiceFx}
+              cheerFx={cheerFx}
+              onHoverChoiceIndex={
+                (roundStep === 'fight' || isShopChoiceStep) && !pveLocked
+                  ? setHoveredChoiceIdx
+                  : undefined
+              }
+              onPickChoiceIndex={
+                (roundStep === 'fight' || isShopChoiceStep) && !pveLocked && !pickingCardId
+                  ? (idx) => {
+                      const target = me.cardChoices[idx];
+                      if (target) handleSelectChoiceCard(target, idx);
+                    }
+                  : undefined
+              }
             />
           ) : null}
         </>
       )}
 
-      {/* Comeback Bonus Notice */}
-      {recentComeback && (
-        <div className="px-3 py-2 rounded-lg bg-amber-950/25 border border-amber-400/35 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-1.5">
-            <TrendingUp className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-            <span className="font-semibold text-amber-300">
-              Comeback Rally{recentComeback.lossStreak > 1 ? ` (${recentComeback.lossStreak}L)` : ''}:
-            </span>
-            <span className="text-slate-300">Round {recentComeback.stage} defeat bonus.</span>
-          </div>
-          <div className="flex items-center gap-3 font-mono tabular-nums">
-            <span className="text-amber-300 font-semibold">+{recentComeback.gold}g</span>
-          </div>
-        </div>
-      )}
-
-      {/* ==================== BOTTOM ZONE: CARD CHOICES OR ACTIVE STATION ==================== */}
-      {me.activeShop ? (
-        /* --- TRAVELING MERCHANT SHOP CARD (ONLY WAY TO BUY ITEMS) --- */
-        <section className="bg-[#151A24] border border-amber-400/35 rounded-xl p-3 sm:p-3.5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="font-display text-sm sm:text-base font-bold text-amber-200 flex items-center gap-2">
-                <Store className="w-4 h-4 text-amber-400" />
-                {me.activeShop.title}
-              </h3>
-              <p className="text-[11px] text-amber-300/80 mt-0.5">
-                Tap any item to inspect · Then press Buy to purchase (limit 1 per visit).
-              </p>
-            </div>
-            <div className="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-end">
-              <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#0D1118] border border-amber-400/35 font-mono text-xs font-bold tabular-nums text-amber-300">
-                <Coins className="w-3.5 h-3.5" />
-                {me.gold}g
-              </span>
-              <button
-                type="button"
-                onClick={onCloseShop}
-                className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[44px] sm:min-h-[38px] rounded-lg bg-amber-500 hover:bg-amber-400 active:scale-[0.98] disabled:opacity-50 text-slate-950 font-semibold text-xs cursor-pointer whitespace-nowrap shrink-0 transition-all"
-              >
-                Leave Shop
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-
-          <div
-            className={`grid ${
-              isPhone ? 'grid-cols-3 gap-1.5' : 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2.5'
-            }`}
-          >
-            {me.activeShop.items.map((item) => {
-              const isFullHp = item.kind === 'crown_salve' && me.royaleHp >= me.maxRoyaleHp;
-              const canAfford = me.gold >= item.cost;
-              const isSelected = selectedShopItemId === item.id;
-
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    soundFx.cardHover();
-                    setSelectedShopItemId((cur) => (cur === item.id ? null : item.id));
-                  }}
-                  aria-pressed={isSelected}
-                  className={`text-left ${
-                    isPhone ? 'p-2 min-h-[96px] gap-1.5' : 'p-3 min-h-[76px] gap-2'
-                  } rounded-lg border transition-all active:scale-[0.985] flex flex-col justify-between cursor-pointer ${
-                    isSelected
-                      ? 'border-amber-400 ring-2 ring-amber-400/50 bg-[#1B2233] shadow-lg shadow-amber-500/10'
-                      : item.purchased
-                        ? 'border-emerald-500/30 bg-[#0C1219] opacity-60'
-                        : item.relic
-                          ? `${RARITY_BORDER[item.relic.rarity]} bg-[#0E131C] hover:bg-[#171F2E]`
-                          : item.kind === 'companion_pack'
-                            ? 'border-cyan-400/50 bg-[#101E28] hover:bg-[#162835]'
-                            : 'border-white/12 bg-[#0E131C] hover:bg-[#171F2E] hover:border-amber-400/50'
-                  }`}
-                >
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between gap-1.5">
-                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-100 truncate">
-                        {renderShopItemIcon(item)}
-                        <span className={`truncate ${item.relic ? RARITY_TEXT[item.relic.rarity] : ''}`}>
-                          {item.title}
-                        </span>
-                      </span>
-                      {item.relic && !isPhone && (
-                        <span className="text-[10px] font-mono capitalize text-slate-400 shrink-0">
-                          {item.relic.rarity}
-                        </span>
-                      )}
-                    </div>
-                    {!isPhone &&
-                      (item.relic ? (
-                        <p className="text-[11px] text-slate-300 leading-snug line-clamp-2">
-                          <span
-                            className={`font-mono text-[10px] font-bold mr-1 ${
-                              TREE_STYLE[item.relic.affinityPath]?.text ?? 'text-amber-300'
-                            }`}
-                          >
-                            {item.relic.triggerTag}:
-                          </span>
-                          {item.relic.triggerText}
-                        </p>
-                      ) : (
-                        <p className="text-[11px] text-slate-400 leading-snug line-clamp-2">
-                          {item.description}
-                        </p>
-                      ))}
-                  </div>
-
-                  <div className="pt-1.5 border-t border-white/8 flex items-center justify-between text-xs font-mono tabular-nums">
-                    <span className="text-[10px] font-sans text-slate-400 truncate">
-                      {item.kind === 'relic'
-                        ? item.relic?.rarity ?? 'Relic'
-                        : item.kind === 'active_card'
-                          ? `${item.pathId ?? ''} Active`
-                          : item.kind === 'passive_skill'
-                            ? `${item.pathId ?? ''} Passive`
-                            : item.kind === 'companion_pack'
-                              ? 'Companion'
-                              : item.kind === 'forge_pack'
-                                ? 'Materials'
-                                : 'Instant'}
-                    </span>
-                    {item.purchased ? (
-                      <span className="inline-flex items-center gap-1 text-emerald-400 font-semibold">
-                        <Check className="w-3 h-3" /> Bought
-                      </span>
-                    ) : isFullHp ? (
-                      <span className="text-slate-500">Full HP</span>
-                    ) : (
-                      <span className={`font-bold ${canAfford ? 'text-amber-300' : 'text-rose-400'}`}>
-                        {item.cost}g
-                      </span>
-                    )}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Selected Shop Item Full Info & Dedicated Buy Action */}
-          {(() => {
-            const inspected = selectedShopItemId
-              ? me.activeShop.items.find((it) => it.id === selectedShopItemId) ?? null
-              : null;
-            if (!inspected) {
-              return (
-                <div className="px-3 py-2 rounded-lg bg-[#0D1118] border border-white/8 text-[11px] text-slate-400 text-center">
-                  Tap an item above to inspect full stats &amp; buy.
-                </div>
-              );
-            }
-            const isFullHp =
-              inspected.kind === 'crown_salve' && me.royaleHp >= me.maxRoyaleHp;
-            const canAfford = me.gold >= inspected.cost;
-            const buyDisabled = inspected.purchased || isFullHp || !canAfford;
-
-            return (
-              <div className="p-3 rounded-xl bg-[#0D121C] border border-amber-400/50 space-y-2.5">
-                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      {renderShopItemIcon(inspected)}
-                      <span
-                        className={`font-display text-sm font-bold ${
-                          inspected.relic ? RARITY_TEXT[inspected.relic.rarity] : 'text-slate-50'
-                        }`}
-                      >
-                        {inspected.title}
-                      </span>
-                      {inspected.relic && (
-                        <span className="text-[11px] font-mono capitalize text-slate-400">
-                          · {inspected.relic.rarity} · {inspected.relic.affinityPath}
-                        </span>
-                      )}
-                    </div>
-
-                    {inspected.relic ? (
-                      <div className="space-y-1">
-                        <p className="text-xs text-slate-200 leading-relaxed">
-                          <span
-                            className={`font-mono text-[11px] font-bold mr-1 ${
-                              TREE_STYLE[inspected.relic.affinityPath]?.text ?? 'text-amber-300'
-                            }`}
-                          >
-                            {inspected.relic.triggerTag}:
-                          </span>
-                          {inspected.relic.triggerText}
-                        </p>
-                        <p className="text-[11px] font-mono tabular-nums text-emerald-300">
-                          {formatBonusLine(inspected.relic.bonus)} · Scrap +{inspected.relic.scrapMaterials}M
-                        </p>
-                      </div>
-                    ) : (
-                      <p className="text-xs text-slate-300 leading-relaxed">
-                        {inspected.description}
-                      </p>
-                    )}
-                  </div>
-
-                  <button
-                    type="button"
-                    disabled={buyDisabled}
-                    onClick={() => {
-                      if (inspected.relic) {
-                        soundFx.relicClaim(inspected.relic.rarity);
-                        triggerUpgradeBurst(
-                          inspected.relic.name,
-                          `${inspected.relic.rarity.toUpperCase()} RELIC`,
-                          RARITY_HEX[inspected.relic.rarity] ?? '#fbbf24',
-                          2,
-                          false
-                        );
-                      } else if (inspected.kind === 'companion_pack') {
-                        soundFx.relicClaim('epic');
-                        triggerUpgradeBurst(inspected.title, 'ALLY RECRUITED', '#34d399', 2, false);
-                      } else {
-                        soundFx.forge();
-                      }
-                      onBuyShopItem(inspected.id);
-                      setSelectedShopItemId(null);
-                    }}
-                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[44px] sm:min-h-[40px] rounded-lg bg-amber-500 hover:bg-amber-400 active:scale-[0.98] disabled:bg-slate-800 disabled:text-slate-400 disabled:cursor-not-allowed text-slate-950 font-bold text-xs cursor-pointer whitespace-nowrap shrink-0 transition-all shadow-md shadow-amber-500/15"
-                  >
-                    <Coins className="w-3.5 h-3.5" />
-                    {inspected.purchased
-                      ? 'Already Purchased'
-                      : isFullHp
-                        ? 'Crown HP Full'
-                        : !canAfford
-                          ? `Need ${inspected.cost}g`
-                          : `Buy for ${inspected.cost}g`}
-                  </button>
-                </div>
-              </div>
-            );
-          })()}
-        </section>
+      {/* ==================== BOTTOM ZONE: SHOP RESULT SHOWCASE, ACTIVE STATION, OR CARD CHOICES ==================== */}
+      {pendingShopReceipt ? (
+        <ShopResultShowcase
+          outcome={pendingShopReceipt}
+          me={me}
+          onContinue={() => {
+            setPendingShopReceipt(null);
+            setAwaitingShopReceipt(false);
+            onDismissOutcome();
+          }}
+        />
+      ) : awaitingShopReceipt ? null : me.activeShop ? (
+        <MerchantShopPanel
+          me={me}
+          shop={me.activeShop}
+          isPhone={isPhone}
+          onBuyItem={(itemId) => {
+            beginAwaitingShopReceipt();
+            onBuyShopItem(itemId);
+          }}
+          onReroll={onRerollShop}
+          onBankSkip={() => {
+            beginAwaitingShopReceipt();
+            onBankSkipShop();
+          }}
+          onClose={onCloseShop}
+          onCelebrate={(title, badge, accent) => triggerUpgradeBurst(title, badge, accent, 2, false)}
+        />
       ) : me.activeScrap ? (
         <ScrapStationPanel
           me={me}
           scrap={me.activeScrap}
           isPhone={isPhone}
+          latestReceipt={stationReceipt}
+          onDismissReceipt={() => setStationReceipt(null)}
           onScrapRelic={onScrapStationRelic}
           onSellMaterials={onScrapStationMaterials}
           onScrapSkill={onScrapStationSkill}
           onTransmuteSkills={onTransmuteShopSkills}
           onPawnHp={onScrapStationPawnHp}
           onClose={onCloseScrapStation}
+          onCelebrate={(title, badge, accent, level) =>
+            triggerUpgradeBurst(title, badge, accent, level ?? 2, false)
+          }
         />
       ) : me.activeBlacksmith ? (
-        /* --- MASTER BLACKSMITH FORGE CARD (MERGE, SCRAP FOR MATERIALS, TEMPER, CRAFT) --- */
-        <section className="bg-[#151A24] border border-orange-400/40 rounded-xl p-3 sm:p-3.5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-display text-sm sm:text-base font-bold text-orange-200 flex items-center gap-2">
-              <Anvil className="w-4 h-4 text-orange-400" />
-              {me.activeBlacksmith.title}
-            </h3>
-            <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
-              <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#0D1118] border border-orange-400/40 font-mono text-xs font-bold tabular-nums text-orange-300">
-                <Anvil className="w-3.5 h-3.5" />
-                {me.forgeMaterials} Mat
-              </span>
-              <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#0D1118] border border-amber-400/35 font-mono text-xs font-bold tabular-nums text-amber-300">
-                <Coins className="w-3.5 h-3.5" />
-                {me.gold}g
-              </span>
-              <button
-                type="button"
-                disabled={me.forgeMaterials < me.activeBlacksmith.craftMaterialCost}
-                onClick={() => {
-                  soundFx.forge();
-                  onCraftRelic();
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[42px] sm:min-h-[38px] rounded-lg bg-orange-500/20 hover:bg-orange-500 active:scale-[0.98] text-orange-200 hover:text-slate-950 border border-orange-400/45 disabled:opacity-40 disabled:cursor-not-allowed font-semibold text-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                Craft {room.stage >= 3 ? 'Epic+' : 'Rare+'} ({me.activeBlacksmith.craftMaterialCost} Mat)
-              </button>
-              <button
-                type="button"
-                onClick={onCloseBlacksmith}
-                className="ml-auto sm:ml-0 inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[42px] sm:min-h-[38px] rounded-lg bg-amber-500 hover:bg-amber-400 active:scale-[0.98] text-slate-950 font-semibold text-xs cursor-pointer whitespace-nowrap shrink-0 transition-all"
-              >
-                Leave Forge
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-
-          {mergeSource && (
-            <div className="px-3 py-2 rounded-lg bg-cyan-950/35 border border-cyan-400/45 flex items-center justify-between gap-2 text-xs text-cyan-200">
-              <span>
-                Evolving <strong className={RARITY_TEXT[mergeSource.rarity]}>{mergeSource.name}</strong> — tap any other{' '}
-                <strong className="capitalize">{mergeSource.rarity}</strong> Relic to keep{' '}
-                <strong>{mergeSource.name}&apos;s trigger</strong> at{' '}
-                <strong className="capitalize">{nextRarityLabel(mergeSource.rarity)}</strong> rarity!
-              </span>
-              <button
-                type="button"
-                onClick={() => setMergeSourceId(null)}
-                className="text-amber-300 hover:text-amber-200 font-semibold px-2 py-1 cursor-pointer whitespace-nowrap"
-              >
-                Cancel
-              </button>
-            </div>
-          )}
-
-          {allRelics.length === 0 ? (
-            <p className="text-xs text-slate-400 py-3 text-center">
-              No Relics in inventory. Craft a new Relic above if you have Materials, or leave the Blacksmith.
-            </p>
-          ) : (
-            <div className={`grid gap-2 ${isPhone ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2'}`}>
-              {allRelics.map((item) => {
-                const isEquipped = me.equippedRelics.some((r) => r.id === item.id);
-                const matCost = getRelicUpgradeMaterialCost(item);
-                const goldCost = getRelicUpgradeCost(item);
-                const canMatUpgrade = me.forgeMaterials >= matCost;
-                const canGoldUpgrade = me.gold >= goldCost;
-                const isMergeSelected = mergeSource?.id === item.id;
-                const isMergePartner = Boolean(
-                  mergeSource && mergeSource.id !== item.id && mergeSource.rarity === item.rarity
-                );
-                const hasSameRarityPair = (rarityCounts[item.rarity] ?? 0) >= 2;
-
-                return (
-                  <div
-                    key={item.id}
-                    className={`p-2.5 rounded-lg bg-[#0E131B] border transition-colors space-y-2 ${
-                      isMergeSelected
-                        ? 'border-amber-400 ring-1 ring-amber-400/50'
-                        : isMergePartner
-                          ? 'border-cyan-400 ring-1 ring-cyan-400/50'
-                          : RARITY_BORDER[item.rarity]
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="w-6 h-6 rounded bg-[#161C27] border border-white/10 inline-flex items-center justify-center shrink-0">
-                          <RelicCategoryIcon category={item.category} className="w-3.5 h-3.5" />
-                        </span>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <span className={`font-bold truncate ${RARITY_TEXT[item.rarity]}`}>
-                              {item.name}
-                              {item.upgradeLevel > 0 ? ` +${item.upgradeLevel}` : ''}
-                            </span>
-                            <span
-                              className={`text-[9px] font-semibold uppercase shrink-0 ${
-                                TREE_STYLE[item.affinityPath]?.text ?? 'text-slate-400'
-                              }`}
-                            >
-                              {item.affinityPath}
-                            </span>
-                          </div>
-                          <div className="text-[10px] font-mono tabular-nums text-slate-400 truncate">
-                            {formatBonusLine(item.bonus)}
-                          </div>
-                        </div>
-                      </div>
-                      <span className="text-[10px] text-slate-400 capitalize shrink-0">
-                        {isEquipped ? 'Equipped' : 'Bag'} · {item.rarity}
-                      </span>
-                    </div>
-
-                    {item.triggerText && (
-                      <div className="text-[10px] text-slate-300 leading-snug px-2 py-1 rounded bg-[#0A0E15] border border-white/6">
-                        <span
-                          className={`font-mono font-bold mr-1 ${
-                            TREE_STYLE[item.affinityPath]?.text ?? 'text-amber-300'
-                          }`}
-                        >
-                          {item.triggerTag}:
-                        </span>
-                        {item.triggerText}
-                      </div>
-                    )}
-
-                    <div className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-white/6">
-                      {isMergePartner ? (
-                        <button
-                          type="button"
-                          onClick={() => handleBlacksmithMergeClick(item)}
-                          className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-2 min-h-[38px] rounded bg-cyan-500 hover:bg-cyan-400 active:scale-[0.98] text-slate-950 font-bold text-xs cursor-pointer whitespace-nowrap transition-all"
-                        >
-                          <GitMerge className="w-3.5 h-3.5" />
-                          Fuse → <span className="capitalize">{nextRarityLabel(item.rarity)}</span>
-                        </button>
-                      ) : (
-                        <>
-                          {hasSameRarityPair && (
-                            <button
-                              type="button"
-                              onClick={() => handleBlacksmithMergeClick(item)}
-                              className={`inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[36px] sm:min-h-[30px] rounded text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
-                                isMergeSelected
-                                  ? 'bg-amber-500 text-slate-950'
-                                  : 'bg-cyan-500/15 hover:bg-cyan-500 hover:text-slate-950 text-cyan-300'
-                              }`}
-                            >
-                              <GitMerge className="w-3 h-3" />
-                              {isMergeSelected ? 'Pick Pair' : 'Merge'}
-                            </button>
-                          )}
-
-                          <button
-                            type="button"
-                            disabled={!canMatUpgrade}
-                            onClick={() => {
-                              triggerUpgradeBurst(
-                                item.name,
-                                `TEMPERED +${item.upgradeLevel + 1}`,
-                                '#fb923c',
-                                Math.min(4, item.upgradeLevel + 2)
-                              );
-                              onUpgradeRelic(item.id, true);
-                            }}
-                            title={`Temper using ${matCost} Forge Materials`}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[36px] sm:min-h-[30px] rounded bg-orange-500/15 hover:bg-orange-500 hover:text-slate-950 disabled:opacity-35 disabled:cursor-not-allowed text-[11px] font-mono tabular-nums font-semibold text-orange-300 cursor-pointer whitespace-nowrap"
-                          >
-                            <Hammer className="w-3 h-3" />
-                            {matCost}M
-                          </button>
-
-                          <button
-                            type="button"
-                            disabled={!canGoldUpgrade}
-                            onClick={() => {
-                              triggerUpgradeBurst(
-                                item.name,
-                                `UPGRADED +${item.upgradeLevel + 1}`,
-                                '#fbbf24',
-                                Math.min(4, item.upgradeLevel + 2)
-                              );
-                              onUpgradeRelic(item.id, false);
-                            }}
-                            title={`Upgrade using ${goldCost} Gold`}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[36px] sm:min-h-[30px] rounded bg-amber-500/15 hover:bg-amber-500 hover:text-slate-950 disabled:opacity-35 disabled:cursor-not-allowed text-[11px] font-mono tabular-nums font-semibold text-amber-300 cursor-pointer whitespace-nowrap"
-                          >
-                            <Coins className="w-3 h-3" />
-                            {goldCost}g
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (mergeSourceId === item.id) setMergeSourceId(null);
-                              soundFx.forge();
-                              onScrapRelic(item.id);
-                            }}
-                            title="Scrap relic into Forge Materials + salvage Gold"
-                            className="ml-auto inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[36px] sm:min-h-[30px] rounded bg-rose-950/45 hover:bg-rose-600 hover:text-white text-[11px] font-mono tabular-nums text-rose-300 cursor-pointer whitespace-nowrap"
-                          >
-                            <Trash2 className="w-3 h-3" />+{item.scrapMaterials}M · +{item.scrapValue}g
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
+        <BlacksmithForgePanel
+          me={me}
+          stage={room.stage}
+          blacksmith={me.activeBlacksmith}
+          isPhone={isPhone}
+          latestReceipt={stationReceipt}
+          onDismissReceipt={() => setStationReceipt(null)}
+          onCraftRelic={onCraftRelic}
+          onUpgradeRelic={onUpgradeRelic}
+          onMergeRelics={onMergeRelics}
+          onScrapRelic={onScrapRelic}
+          onClose={onCloseBlacksmith}
+          onCelebrate={(title, badge, accent, level) =>
+            triggerUpgradeBurst(title, badge, accent, level ?? 2, true)
+          }
+        />
       ) : me.activeGamble && me.activeGamble.mode === 'relic_roulette' ? (
         <RelicRoulettePanel
           me={me}
           altar={me.activeGamble}
           isPhone={isPhone}
-          onSpinRelic={onRollRelicRoulette}
+          onSpinRelic={(relicId) => {
+            beginAwaitingShopReceipt();
+            onRollRelicRoulette(relicId);
+          }}
           onCancel={onCancelGamble}
         />
       ) : me.activeGamble && me.activeGamble.mode === 'cursed_dice_pit' ? (
         <CursedDicePitPanel
           me={me}
           altar={me.activeGamble}
-          onRollDice={onRollDicePit}
+          onRollDice={(betKind, amount) => {
+            beginAwaitingShopReceipt();
+            onRollDicePit(betKind, amount);
+          }}
           onCancel={onCancelGamble}
         />
       ) : me.activeGamble ? (
-        /* --- FORTUNE GAMBLE ALTAR CARD --- */
-        (() => {
-          const altar = me.activeGamble;
-          const minW = Math.min(me.gold, altar.minWager);
-          const canAffordMin = me.gold >= altar.minWager;
-          const effectiveWager = canAffordMin
-            ? Math.max(altar.minWager, Math.min(me.gold, wager))
-            : 0;
-          const odds = computeGambleOdds(Math.max(altar.minWager, effectiveWager), room.stage);
-          const relicSharePct = 100 - odds.familiarPct;
-          const quickBets = [
-            { label: `${altar.minWager}g`, value: altar.minWager },
-            { label: '40g (Safe)', value: 40 },
-            { label: '50%', value: Math.max(altar.minWager, Math.round(me.gold * 0.5)) },
-            { label: 'All-In', value: me.gold },
-          ];
-
-          return (
-            <section className="bg-[#151A24] border border-fuchsia-400/40 rounded-xl p-3 sm:p-3.5 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="font-display text-sm sm:text-base font-bold text-fuchsia-200 flex items-center gap-2">
-                  <Dices className="w-4 h-4 text-fuchsia-400" />
-                  {altar.title}
-                </h3>
-                <div className="flex items-center gap-2 font-mono text-xs tabular-nums">
-                  <span className="px-2.5 py-1 rounded bg-[#0D1118] border border-fuchsia-400/40 text-amber-300 font-bold">
-                    Wager: {effectiveWager}g / {me.gold}g
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex flex-col sm:flex-row sm:items-center gap-3 p-2.5 rounded-lg bg-[#0D1118] border border-white/8">
-                <input
-                  type="range"
-                  min={minW}
-                  max={Math.max(minW, me.gold)}
-                  step={1}
-                  disabled={!canAffordMin}
-                  value={effectiveWager}
-                  onChange={(e) => setWager(Number(e.target.value))}
-                  aria-label="Gold wager amount"
-                  className="w-full sm:flex-1 min-w-[140px] accent-fuchsia-400 h-2.5 cursor-pointer"
-                />
-                <div className="grid grid-cols-4 sm:flex items-center gap-1.5">
-                  {quickBets.map((qb) => {
-                    const disabled = !canAffordMin || qb.value > me.gold;
-                    const active = effectiveWager === qb.value && !disabled;
-                    return (
-                      <button
-                        key={qb.label}
-                        type="button"
-                        disabled={disabled}
-                        onClick={() => setWager(qb.value)}
-                        className={`px-2 py-1.5 min-h-[36px] sm:min-h-[30px] rounded text-[11px] font-mono font-semibold cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed whitespace-nowrap ${
-                          active
-                            ? 'bg-fuchsia-500 text-slate-950'
-                            : 'bg-[#171E2B] hover:bg-[#232D40] text-slate-200 border border-white/10'
-                        }`}
-                      >
-                        {qb.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Compact Odds Bar + Inline Breakdown */}
-              <div className="space-y-1.5">
-                <div className="h-2.5 rounded bg-[#0A0E14] overflow-hidden flex border border-white/10">
-                  {odds.legendaryPct > 0 && (
-                    <div className="bg-amber-400 h-full" style={{ width: `${odds.legendaryPct}%` }} />
-                  )}
-                  {odds.epicPct > 0 && (
-                    <div className="bg-violet-400 h-full" style={{ width: `${odds.epicPct}%` }} />
-                  )}
-                  {odds.rarePct > 0 && (
-                    <div className="bg-sky-400 h-full" style={{ width: `${odds.rarePct}%` }} />
-                  )}
-                  {odds.commonPct > 0 && (
-                    <div className="bg-slate-400 h-full" style={{ width: `${odds.commonPct}%` }} />
-                  )}
-                  {odds.bustPct > 0 && (
-                    <div className="bg-rose-500/80 h-full" style={{ width: `${odds.bustPct}%` }} />
-                  )}
-                </div>
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums">
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <span className="text-amber-300">Leg {odds.legendaryPct}%</span>
-                    <span className="text-violet-300">Epic {odds.epicPct}%</span>
-                    <span className="text-sky-300">Rare {odds.rarePct}%</span>
-                    <span className="text-slate-300">Com {odds.commonPct}%</span>
-                    <span className={odds.bustPct === 0 ? 'text-emerald-300' : 'text-rose-300'}>
-                      Bust {odds.bustPct}%
-                    </span>
-                  </div>
-                  <span className="text-cyan-300">
-                    Familiar {odds.familiarPct}% · Relic {relicSharePct}%
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/8">
-                <button
-                  type="button"
-                  onClick={onCancelGamble}
-                  className="px-3.5 py-2.5 min-h-[44px] sm:min-h-[38px] rounded-lg bg-[#1A2130] hover:bg-[#252F44] active:scale-[0.98] text-xs font-semibold text-slate-300 cursor-pointer whitespace-nowrap shrink-0 transition-all"
-                >
-                  Walk Away
-                </button>
-                <button
-                  type="button"
-                  disabled={!canAffordMin}
-                  onClick={() => {
-                    soundFx.loot();
-                    onRollGamble(effectiveWager);
-                  }}
-                  className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[44px] sm:min-h-[38px] rounded-lg bg-fuchsia-500 hover:bg-fuchsia-400 active:scale-[0.98] disabled:opacity-45 text-slate-950 font-bold text-xs cursor-pointer whitespace-nowrap transition-all"
-                >
-                  <Dices className="w-4 h-4" />
-                  {canAffordMin ? `Wager ${effectiveWager}g & Roll Altar` : `Need ${altar.minWager}g`}
-                </button>
-              </div>
-            </section>
-          );
-        })()
-      ) : showPrepStudioFullScreen || !pveDone ? null : inPreparePause ? (
-        /* --- FALLBACK MANUAL PREPARATION BANNER (ONLY WHILE PVE ANIMATION IS STILL FINISHING) --- */
+        <FortuneAltarPanel
+          me={me}
+          stage={room.stage}
+          altar={me.activeGamble}
+          onRollGamble={(wager) => {
+            beginAwaitingShopReceipt();
+            onRollGamble(wager);
+          }}
+          onCancel={onCancelGamble}
+        />
+      ) : showPrepStudioFullScreen || pveLocked ? null : inPreparePause ? (
+        /* --- FALLBACK MANUAL PREPARATION BANNER --- */
         <div className="bg-[#151A24] border border-amber-400/45 rounded-xl px-3.5 py-3 flex items-center justify-between gap-2">
           <h3 className="font-display text-sm font-bold text-slate-50">
             Round {room.stage} · 1v1 Arena
@@ -1775,7 +1325,7 @@ export function StageMapPanel({
           <button
             type="button"
             onClick={onFinishPrep}
-            disabled={me.readyForNext || !pveDone || !sequenceReady}
+            disabled={me.readyForNext || pveLocked || !sequenceReady}
             className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-lg bg-amber-500 hover:bg-amber-400 active:scale-[0.98] disabled:opacity-50 text-slate-950 font-semibold text-xs cursor-pointer whitespace-nowrap shrink-0 transition-all"
           >
             <Crown className="w-4 h-4" />
@@ -1817,7 +1367,7 @@ export function StageMapPanel({
                                       : 'Go Shopping'
                                   : 'Choose 1'}
             </span>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
               {roundStep === 'shop' && pveDone && (
                 <button
                   type="button"
@@ -1860,9 +1410,6 @@ export function StageMapPanel({
               const ownedComp = card.companionId
                 ? me.ownedCompanions?.find((c) => c.id === card.companionId)
                 : null;
-              const isAffinityCard = card.turnCardId
-                ? hasClassAffinity(me.classId, card.turnCardId)
-                : false;
               const cardPath: BuildPathId | null =
                 turnDef?.path ??
                 passiveDef?.tree ??
@@ -1976,14 +1523,21 @@ export function StageMapPanel({
                                       : 'Round Choice';
 
               const isBattleCard = card.kind === 'battle';
+              const isShopPathCard =
+                card.kind === 'shop_trip' ||
+                card.kind === 'merchant_shop' ||
+                card.kind === 'blacksmith_forge' ||
+                card.kind === 'scrap_station' ||
+                card.kind === 'gamble_shrine';
+              const isCompactPathCard = isBattleCard || isShopPathCard;
               return (
                 <div
                   key={card.id}
                   className={`card-flip-scene ${
-                    isBattleCard
+                    isCompactPathCard
                       ? isPhone
                         ? 'min-h-[154px]'
-                        : 'min-h-[214px] sm:min-h-[228px]'
+                        : 'min-h-[208px] sm:min-h-[222px]'
                       : isPhone
                         ? 'min-h-[214px]'
                         : 'min-h-[296px] sm:min-h-[320px]'
@@ -2058,7 +1612,7 @@ export function StageMapPanel({
                       {/* Metallic Corner Filigree & Inner Frame */}
                       <CardCornerFiligree
                         className={accent.filigree ?? cardArt.filigreeClass}
-                        size={isPhone || isBattleCard ? 'mini' : 'big'}
+                        size={isPhone || isCompactPathCard ? 'mini' : 'big'}
                       />
                       <span
                         aria-hidden="true"
@@ -2068,13 +1622,13 @@ export function StageMapPanel({
                       {/* Framed Painted Art Window + Top Role Bar + Top Path Crest + Bespoke Emblem */}
                       <CardArtBanner
                         art={cardArt}
-                        size={isBattleCard ? (isPhone ? 'mini' : 'compact') : isPhone ? 'compact' : 'big'}
+                        size={isCompactPathCard ? (isPhone ? 'mini' : 'compact') : isPhone ? 'compact' : 'big'}
                         topBarClass={accent.topBar}
                         className="border-b border-white/15 shrink-0"
                         topLeft={
                           <div className="flex flex-col items-start gap-0.5 sm:gap-1">
                             {cardPath && <PathTopBadge path={cardPath} size={isPhone ? 'mini' : 'big'} />}
-                            {!isPhone && !isBattleCard && (
+                            {!isPhone && !isCompactPathCard && (
                               <span
                                 className={`inline-block text-[9px] font-bold uppercase tracking-[0.14em] drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)] ${accent.labelText}`}
                               >
@@ -2111,10 +1665,10 @@ export function StageMapPanel({
                         }
                       />
 
-                      {/* Card Body: Engraved Nameplate + Concise Description + Stat Plaque */}
+                      {/* Card Body: Universal Two-Column Ledger Layout (or Compact Path/Battle Plaque) */}
                       <div
                         className={`relative z-10 flex-1 flex flex-col ${
-                          isBattleCard
+                          isCompactPathCard
                             ? isPhone
                               ? 'gap-1 p-1.5'
                               : 'gap-1.5 p-2'
@@ -2123,237 +1677,121 @@ export function StageMapPanel({
                               : 'gap-1.5 p-2.5 sm:p-3'
                         }`}
                       >
-                        <div className={isPhone ? 'space-y-0.5' : 'space-y-1'}>
-                          <div
-                            className={`${
-                              isBattleCard ? '' : 'border-b border-white/10'
-                            } ${isPhone ? 'pb-0.5' : isBattleCard ? 'pb-0' : 'pb-1.5'}`}
-                          >
-                            <h3
-                              className={`font-display font-bold text-slate-50 group-hover:text-amber-300 transition-colors ${
-                                isPhone
-                                  ? 'text-[10px] leading-tight line-clamp-2'
-                                  : isBattleCard
-                                    ? 'text-xs sm:text-sm leading-tight truncate'
-                                    : 'text-[15px] sm:text-base leading-snug'
-                              }`}
-                            >
-                              {card.title}
-                            </h3>
-                            {!isPhone && !isBattleCard && (
-                              <span className="block font-mono text-slate-400 mt-0.5 truncate text-[10px]">
-                                {slotSubtitle}
-                              </span>
-                            )}
-                          </div>
-
-                          {!isBattleCard &&
-                            (card.kind === 'path_unlock' ? (
-                              <div className={isPhone ? 'space-y-0.5' : 'space-y-1'}>
+                        {!isCompactPathCard ? (
+                          <LedgerCardBody
+                            spec={buildStageCardLedgerSpec(card, me)}
+                            isPhone={isPhone}
+                          />
+                        ) : (
+                          <>
+                            <div className={isPhone ? 'space-y-0.5' : 'space-y-1'}>
+                              <h3
+                                className={`font-display font-bold text-slate-50 group-hover:text-amber-300 transition-colors ${
+                                  isPhone
+                                    ? 'text-[10px] leading-tight line-clamp-2'
+                                    : 'text-xs sm:text-sm leading-tight truncate'
+                                }`}
+                              >
+                                {card.title}
+                              </h3>
+                              {!isBattleCard && (
                                 <p
-                                  className={`text-amber-200/95 ${
-                                    isPhone
-                                      ? 'text-[9px] leading-snug line-clamp-3'
-                                      : 'text-xs leading-snug line-clamp-3'
+                                  className={`text-slate-300 leading-snug ${
+                                    isPhone ? 'text-[9px]' : 'text-[11px]'
                                   }`}
                                 >
                                   {card.description}
                                 </p>
-                              </div>
-                            ) : (
-                              <p
-                                className={`text-slate-200/95 ${
-                                  isPhone
-                                    ? 'text-[9px] leading-snug line-clamp-3'
-                                    : 'text-xs leading-snug line-clamp-3'
-                                }`}
-                              >
-                                {card.description}
-                              </p>
-                            ))}
-                        </div>
-
-                        {/* Structured Key Stats & Effect Summary Plaque */}
-                        <div
-                          className={`mt-auto rounded-lg bg-[#080C14]/95 border border-white/12 font-mono tabular-nums shadow-inner ${
-                            isBattleCard
-                              ? isPhone
-                                ? 'px-1 py-1 text-[8px] space-y-1'
-                                : 'px-2 py-1.5 text-[10px] space-y-1'
-                              : isPhone
-                                ? 'px-1.5 py-1 text-[8px] space-y-0.5'
-                                : 'px-2.5 py-2 text-[11px] space-y-1'
-                          }`}
-                        >
-                          {!isBattleCard && (
-                            <div className="text-emerald-300 font-bold leading-snug">
-                              {card.rewardSummary}
-                            </div>
-                          )}
-
-                          {card.kind === 'path_unlock' && card.pathSkillId && SKILL_CATALOG[card.pathSkillId] && (
-                            <div className="text-[11px] text-slate-300 pt-1 border-t border-white/8 leading-snug">
-                              Core Passive: {SKILL_CATALOG[card.pathSkillId].name} ({SKILL_CATALOG[card.pathSkillId].statSummary})
-                            </div>
-                          )}
-
-                          {passiveDef && card.kind === 'passive_skill' && (
-                            <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] pt-1 border-t border-white/8">
-                              <span className="text-sky-300 font-semibold">
-                                Stats: {passiveDef.statSummary}
-                              </span>
-                              <span className="text-slate-400">
-                                {ownedPassiveRank > 0
-                                  ? `Upgrade R${ownedPassiveRank} → R${ownedPassiveRank + 1}`
-                                  : `Max R${passiveDef.maxRank}`}
-                              </span>
-                            </div>
-                          )}
-
-                          {prepChoiceDef && card.kind === 'choose_prep' && (
-                            <div className="flex items-center justify-between gap-1.5 text-[11px] pt-1 border-t border-white/8">
-                              <span className="text-sky-300 font-semibold">{prepChoiceDef.shortTag}</span>
-                              <span className="text-slate-400">Battle Start</span>
-                            </div>
-                          )}
-
-                          {ultChoiceDef && card.kind === 'choose_ultimate' && (
-                            <div className="flex items-center justify-between gap-1.5 text-[11px] pt-1 border-t border-white/8">
-                              <span className="text-amber-300 font-semibold">{ultChoiceDef.shortTag}</span>
-                              <span className="text-slate-400">100 Mana</span>
-                            </div>
-                          )}
-
-                          {turnDef && (
-                            <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] pt-1 border-t border-white/8">
-                              <span
-                                className={
-                                  turnDef.highTier
-                                    ? 'text-amber-300 font-semibold'
-                                    : ownedStacks > 0 && card.kind === 'turn_card'
-                                      ? 'text-emerald-300 font-semibold'
-                                      : 'text-slate-300'
-                                }
-                              >
-                                {ownedStacks > 0 && card.kind === 'turn_card'
-                                  ? `Owned ×${ownedStacks} → Stacks to ×${Math.min(MAX_TURN_CARD_STACKS, ownedStacks + 1)}`
-                                  : turnDef.highTier
-                                    ? `Signature Tier II · CD ${turnDef.cooldownTurns}`
-                                    : `Cooldown: ${turnDef.cooldownTurns} Turn${turnDef.cooldownTurns > 1 ? 's' : ''}`}
-                              </span>
-                              {isAffinityCard && (
-                                <span className="inline-flex items-center gap-0.5 text-amber-300 font-semibold shrink-0">
-                                  <Sparkles className="w-3 h-3" />
-                                  Class Bonus
-                                </span>
                               )}
                             </div>
-                          )}
 
-                          {card.monsterStats && (
-                            <div className="space-y-1">
-                              <div
-                                className={`grid gap-1 text-center ${
-                                  isPhone ? 'grid-cols-2 text-[8px]' : 'grid-cols-4 text-[10px]'
-                                }`}
-                              >
-                                <div className="bg-white/5 rounded py-0.5">
-                                  <span className="block text-[7px] sm:text-[8px] text-slate-400">HP</span>
-                                  <span className="font-bold text-rose-300">{card.monsterStats.maxHp}</span>
+                            {/* Compact Battle / Shop Destination Ledger Strip */}
+                            <div
+                              className={`mt-auto rounded-lg bg-white/[0.04] border border-white/12 font-mono tabular-nums ${
+                                isPhone ? 'px-1.5 py-1 text-[8px] space-y-1' : 'px-2 py-1.5 text-[10px] space-y-1'
+                              }`}
+                            >
+                              {!isBattleCard && (
+                                <div className="text-amber-200 font-semibold leading-snug">
+                                  {card.rewardSummary}
                                 </div>
-                                <div className="bg-white/5 rounded py-0.5">
-                                  <span className="block text-[7px] sm:text-[8px] text-slate-400">ATK</span>
-                                  <span className="font-bold text-amber-300">{card.monsterStats.atk}</span>
-                                </div>
-                                <div className="bg-white/5 rounded py-0.5">
-                                  <span className="block text-[7px] sm:text-[8px] text-slate-400">ARM</span>
-                                  <span className="font-bold text-sky-300">{card.monsterStats.def}</span>
-                                </div>
-                                <div className="bg-white/5 rounded py-0.5">
-                                  <span className="block text-[7px] sm:text-[8px] text-slate-400">SPD</span>
-                                  <span className="font-bold text-emerald-300">{card.monsterStats.spd}/t</span>
-                                </div>
-                              </div>
-                              <div
-                                className={`text-center font-bold uppercase tracking-wider pt-0.5 border-t border-white/8 ${
-                                  isPhone ? 'text-[8px]' : 'text-[10px]'
-                                }`}
-                              >
-                                <span className="text-slate-400 font-normal">Reward </span>
-                                <span
-                                  className={
-                                    RARITY_TEXT[card.monsterStats.rewardRarity ?? 'common']
-                                  }
-                                >
-                                  {(card.monsterStats.rewardRarity ?? 'common').toUpperCase()}
-                                </span>
-                              </div>
-                            </div>
-                          )}
+                              )}
 
-                          {card.offeredRelic && (
-                            <div className="space-y-1 pt-1 border-t border-white/8 text-[11px]">
-                              <div className="flex items-center justify-between gap-1.5">
-                                <span
-                                  className={`font-mono font-semibold ${
-                                    TREE_STYLE[card.offeredRelic.affinityPath]?.text ?? 'text-amber-300'
-                                  }`}
-                                >
-                                  {card.offeredRelic.triggerTag}
-                                </span>
-                                <span className="text-slate-400 shrink-0">
-                                  Scrap +{card.offeredRelic.scrapMaterials}M
-                                </span>
-                              </div>
-                              <div className="text-slate-300 font-sans text-[11px] leading-snug">
-                                {card.offeredRelic.triggerText}
-                              </div>
-                            </div>
-                          )}
+                              {card.monsterStats && (
+                                <div className="space-y-1">
+                                  <div
+                                    className={`grid grid-cols-3 gap-1 text-center ${
+                                      isPhone ? 'text-[8px]' : 'text-[10px]'
+                                    }`}
+                                  >
+                                    <div className="bg-white/5 rounded py-0.5">
+                                      <span className="block text-[7px] sm:text-[8px] text-slate-400">HP</span>
+                                      <span className="font-bold text-rose-300">{card.monsterStats.maxHp}</span>
+                                    </div>
+                                    <div className="bg-white/5 rounded py-0.5">
+                                      <span className="block text-[7px] sm:text-[8px] text-slate-400">ATK</span>
+                                      <span className="font-bold text-amber-300">{card.monsterStats.atk}</span>
+                                    </div>
+                                    <div className="bg-white/5 rounded py-0.5">
+                                      <span className="block text-[7px] sm:text-[8px] text-slate-400">ARM</span>
+                                      <span className="font-bold text-sky-300">{card.monsterStats.def}</span>
+                                    </div>
+                                  </div>
+                                  <div
+                                    className={`text-center font-bold uppercase tracking-wider pt-0.5 border-t border-white/8 ${
+                                      isPhone ? 'text-[8px]' : 'text-[10px]'
+                                    }`}
+                                  >
+                                    <span className="text-slate-400 font-normal">Reward </span>
+                                    <span
+                                      className={
+                                        RARITY_TEXT[card.monsterStats.rewardRarity ?? 'common']
+                                      }
+                                    >
+                                      {(card.monsterStats.rewardRarity ?? 'common').toUpperCase()}
+                                    </span>
+                                  </div>
+                                </div>
+                              )}
 
-                          {card.companionId && (
-                            <div className="text-[11px] text-cyan-300 pt-1 border-t border-white/8">
-                              {COMPANION_CATALOG[card.companionId].role} · Acts every{' '}
-                              {COMPANION_CATALOG[card.companionId].cooldownTurns} turns
+                              {card.kind === 'shop_trip' && (
+                                <div className="text-[10px] text-slate-300 pt-1 border-t border-white/8">
+                                  {card.shopTripCategory === 'shopping'
+                                    ? `Gold: ${me.gold}g · Materials: ${me.forgeMaterials}M`
+                                    : card.shopTripCategory === 'scrapping'
+                                      ? `Relics: ${allRelics.length} · Materials: ${me.forgeMaterials}M`
+                                      : `Gold: ${me.gold}g · Relics: ${allRelics.length} · HP: ${me.royaleHp}`}
+                                </div>
+                              )}
+                              {card.kind === 'merchant_shop' && (
+                                <div className="text-[10px] text-amber-300 pt-1 border-t border-white/8">
+                                  3 Offers · Reroll · Bank +20% · Purse: {me.gold}g
+                                </div>
+                              )}
+                              {card.kind === 'blacksmith_forge' && (
+                                <div className="text-[10px] text-orange-300 pt-1 border-t border-white/8">
+                                  Inventory: {allRelics.length} Relics · {me.forgeMaterials}M Materials
+                                </div>
+                              )}
+                              {card.kind === 'scrap_station' && (
+                                <div className="text-[10px] text-emerald-300 pt-1 border-t border-white/8">
+                                  {card.shopDestinationId === 'alchemist_crucible'
+                                    ? `Gold: ${me.gold}g · Materials: ${me.forgeMaterials}M`
+                                    : `Relics: ${allRelics.length} · Materials: ${me.forgeMaterials}M · Gold: ${me.gold}g`}
+                                </div>
+                              )}
+                              {card.kind === 'gamble_shrine' && (
+                                <div className="text-[10px] text-fuchsia-300 pt-1 border-t border-white/8">
+                                  {card.shopDestinationId === 'relic_roulette'
+                                    ? `Relics Available: ${allRelics.length}`
+                                    : card.shopDestinationId === 'cursed_dice_pit'
+                                      ? `Materials: ${me.forgeMaterials}M · Crown HP: ${me.royaleHp}`
+                                      : `Your Gold: ${me.gold}g`}
+                                </div>
+                              )}
                             </div>
-                          )}
-
-                          {card.kind === 'shop_trip' && (
-                            <div className="text-[11px] text-slate-300 pt-1 border-t border-white/8">
-                              {card.shopTripCategory === 'shopping'
-                                ? `Gold: ${me.gold}g · Materials: ${me.forgeMaterials}M`
-                                : card.shopTripCategory === 'scrapping'
-                                  ? `Relics: ${allRelics.length} · Materials: ${me.forgeMaterials}M`
-                                  : `Gold: ${me.gold}g · Relics: ${allRelics.length} · HP: ${me.royaleHp}`}
-                            </div>
-                          )}
-                          {card.kind === 'merchant_shop' && (
-                            <div className="text-[11px] text-amber-300 pt-1 border-t border-white/8">
-                              Your Gold: {me.gold}g
-                            </div>
-                          )}
-                          {card.kind === 'blacksmith_forge' && (
-                            <div className="text-[11px] text-orange-300 pt-1 border-t border-white/8">
-                              Inventory: {allRelics.length} Relics · {me.forgeMaterials}M Forge Materials
-                            </div>
-                          )}
-                          {card.kind === 'scrap_station' && (
-                            <div className="text-[11px] text-emerald-300 pt-1 border-t border-white/8">
-                              {card.shopDestinationId === 'alchemist_crucible'
-                                ? `Gold: ${me.gold}g · Materials: ${me.forgeMaterials}M`
-                                : `Relics: ${allRelics.length} · Materials: ${me.forgeMaterials}M · Gold: ${me.gold}g`}
-                            </div>
-                          )}
-                          {card.kind === 'gamble_shrine' && (
-                            <div className="text-[11px] text-fuchsia-300 pt-1 border-t border-white/8">
-                              {card.shopDestinationId === 'relic_roulette'
-                                ? `Relics Available: ${allRelics.length}`
-                                : card.shopDestinationId === 'cursed_dice_pit'
-                                  ? `Materials: ${me.forgeMaterials}M · Crown HP: ${me.royaleHp}`
-                                  : `Your Gold: ${me.gold}g`}
-                            </div>
-                          )}
-                        </div>
+                          </>
+                        )}
 
                         {/* Card Footer Action CTA */}
                         <div className="pt-0.5">
@@ -2399,6 +1837,41 @@ export function StageMapPanel({
               );
             })}
           </div>
+        </div>
+      )}
+
+      {/* Round Economy & Comeback Footnotes — tucked at the very end of the page */}
+      {(recentBankPayout || recentComeback) && (
+        <div className="space-y-1.5 pt-2">
+          {recentBankPayout && (
+            <div className="px-3 py-2 rounded-lg bg-emerald-950/30 border border-emerald-400/40 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-1.5">
+                <Landmark className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span className="font-semibold text-emerald-300">Royal Bank Dividend:</span>
+                <span className="text-slate-300">
+                  +20% interest collected on {recentBankPayout.principal}g banked last round.
+                </span>
+              </div>
+              <div className="flex items-center gap-2 font-mono tabular-nums">
+                <span className="text-amber-300 font-bold">+{recentBankPayout.interest}g</span>
+              </div>
+            </div>
+          )}
+
+          {recentComeback && (
+            <div className="px-3 py-2 rounded-lg bg-amber-950/25 border border-amber-400/35 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-1.5">
+                <TrendingUp className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span className="font-semibold text-amber-300">
+                  Comeback Rally{recentComeback.lossStreak > 1 ? ` (${recentComeback.lossStreak}L)` : ''}:
+                </span>
+                <span className="text-slate-300">Round {recentComeback.stage} defeat bonus.</span>
+              </div>
+              <div className="flex items-center gap-3 font-mono tabular-nums">
+                <span className="text-amber-300 font-semibold">+{recentComeback.gold}g</span>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

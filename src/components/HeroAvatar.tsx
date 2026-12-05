@@ -34,7 +34,7 @@ export function HeroAvatar({ classId, name, size = 'md', className = '' }: HeroA
           ? Shield
           : classId === 'shadowblade'
             ? Swords
-            : classId === 'pyromancer'
+            : classId === 'pyromancer' || classId === 'megumin'
               ? Flame
               : Target;
 
@@ -47,9 +47,11 @@ export function HeroAvatar({ classId, name, size = 'md', className = '' }: HeroA
             ? 'from-slate-800 via-slate-900 to-black text-slate-300'
             : classId === 'pyromancer'
               ? 'from-orange-950 via-rose-950 to-slate-950 text-orange-400'
-              : classId === 'necromancer'
-                ? 'from-purple-950 via-violet-950 to-slate-950 text-purple-300'
-                : 'from-emerald-950 via-slate-900 to-slate-950 text-emerald-400';
+              : classId === 'megumin'
+                ? 'from-red-950 via-orange-950 to-slate-950 text-red-400'
+                : classId === 'necromancer'
+                  ? 'from-purple-950 via-violet-950 to-slate-950 text-purple-300'
+                  : 'from-emerald-950 via-slate-900 to-slate-950 text-emerald-400';
 
     return (
       <div

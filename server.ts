@@ -382,27 +382,63 @@ function handleClientMessage(session: ClientSession, msg: ClientMessage): void {
     case 'relic:unequip':
       err = room.unequipRelic(session.playerId, msg.relicId);
       break;
-    case 'relic:upgrade':
-      err = room.upgradeRelic(session.playerId, msg.relicId, msg.useMaterials);
+    case 'relic:upgrade': {
+      const result = room.upgradeRelic(session.playerId, msg.relicId, msg.useMaterials);
+      if (result.error) err = result.error;
+      else if (result.outcome) {
+        sendMsg(ws, { type: 'turn:outcome', playerId: session.playerId, outcome: result.outcome });
+      }
       break;
-    case 'relic:merge':
-      err = room.mergeRelics(session.playerId, msg.relicIdA, msg.relicIdB);
+    }
+    case 'relic:merge': {
+      const result = room.mergeRelics(session.playerId, msg.relicIdA, msg.relicIdB);
+      if (result.error) err = result.error;
+      else if (result.outcome) {
+        sendMsg(ws, { type: 'turn:outcome', playerId: session.playerId, outcome: result.outcome });
+      }
       break;
-    case 'relic:scrap':
-      err = room.scrapRelic(session.playerId, msg.relicId);
+    }
+    case 'relic:scrap': {
+      const result = room.scrapRelic(session.playerId, msg.relicId);
+      if (result.error) err = result.error;
+      else if (result.outcome) {
+        sendMsg(ws, { type: 'turn:outcome', playerId: session.playerId, outcome: result.outcome });
+      }
       break;
-    case 'blacksmith:craft':
-      err = room.craftRelicFromMaterials(session.playerId);
+    }
+    case 'blacksmith:craft': {
+      const result = room.craftRelicFromMaterials(session.playerId);
+      if (result.error) err = result.error;
+      else if (result.outcome) {
+        sendMsg(ws, { type: 'turn:outcome', playerId: session.playerId, outcome: result.outcome });
+      }
       break;
+    }
     case 'blacksmith:close':
       err = room.closeBlacksmith(session.playerId);
       break;
     case 'shop:back_to_trip':
       err = room.backToShopTrip(session.playerId);
       break;
-    case 'shop:buy_item':
-      err = room.buyShopItem(session.playerId, msg.itemId);
+    case 'shop:buy_item': {
+      const result = room.buyShopItem(session.playerId, msg.itemId);
+      if (result.error) err = result.error;
+      else if (result.outcome) {
+        sendMsg(ws, { type: 'turn:outcome', playerId: session.playerId, outcome: result.outcome });
+      }
       break;
+    }
+    case 'shop:reroll':
+      err = room.rerollShop(session.playerId);
+      break;
+    case 'shop:bank_skip': {
+      const result = room.bankAndSkipShop(session.playerId);
+      if (result.error) err = result.error;
+      else if (result.outcome) {
+        sendMsg(ws, { type: 'turn:outcome', playerId: session.playerId, outcome: result.outcome });
+      }
+      break;
+    }
     case 'shop:transmute_skills': {
       const result = room.transmuteShopSkills(session.playerId, msg.skills);
       if (result.error) {
@@ -419,18 +455,38 @@ function handleClientMessage(session: ClientSession, msg: ClientMessage): void {
     case 'shop:close':
       err = room.closeShop(session.playerId);
       break;
-    case 'scrap:relic':
-      err = room.scrapStationRelic(session.playerId, msg.relicId);
+    case 'scrap:relic': {
+      const result = room.scrapStationRelic(session.playerId, msg.relicId);
+      if (result.error) err = result.error;
+      else if (result.outcome) {
+        sendMsg(ws, { type: 'turn:outcome', playerId: session.playerId, outcome: result.outcome });
+      }
       break;
-    case 'scrap:materials':
-      err = room.scrapStationMaterials(session.playerId, msg.amount);
+    }
+    case 'scrap:materials': {
+      const result = room.scrapStationMaterials(session.playerId, msg.amount);
+      if (result.error) err = result.error;
+      else if (result.outcome) {
+        sendMsg(ws, { type: 'turn:outcome', playerId: session.playerId, outcome: result.outcome });
+      }
       break;
-    case 'scrap:skill':
-      err = room.scrapStationSkill(session.playerId, msg.skill);
+    }
+    case 'scrap:skill': {
+      const result = room.scrapStationSkill(session.playerId, msg.skill);
+      if (result.error) err = result.error;
+      else if (result.outcome) {
+        sendMsg(ws, { type: 'turn:outcome', playerId: session.playerId, outcome: result.outcome });
+      }
       break;
-    case 'scrap:pawn_hp':
-      err = room.scrapStationPawnHp(session.playerId);
+    }
+    case 'scrap:pawn_hp': {
+      const result = room.scrapStationPawnHp(session.playerId);
+      if (result.error) err = result.error;
+      else if (result.outcome) {
+        sendMsg(ws, { type: 'turn:outcome', playerId: session.playerId, outcome: result.outcome });
+      }
       break;
+    }
     case 'scrap:close':
       err = room.closeScrapStation(session.playerId);
       break;

@@ -544,6 +544,7 @@ export function CombatStageCanvas({
       // Deliberate movement glide (940ms in 1v1 PvP so every lunge, swing, and recoil is clearly readable)
       const isRanged =
         actorSnap.classId === 'pyromancer' ||
+        actorSnap.classId === 'megumin' ||
         actorSnap.classId === 'warden' ||
         actorSnap.classId === 'necromancer' ||
         ev.fxTag === 'fire' ||
@@ -670,6 +671,35 @@ export function CombatStageCanvas({
           });
           state.flashEndMs = nowMs + 200;
           state.flashColor = 'rgba(249, 115, 22, 0.28)';
+        } else if (actorSnap.classId === 'megumin') {
+          // EX-PLO-SION!!! Massive double-stage crimson blast & intense screen flash
+          spawnLaunch('fire_cast', 20);
+          state.skillFx.push({
+            kind: 'fireball_explosion',
+            x: targetBaseX,
+            y: GROUND_Y - 60,
+            facing: actorFacing,
+            startMs: nowMs + 120,
+            durationMs: 820,
+          });
+          state.skillFx.push({
+            kind: 'ember_pillar',
+            x: targetBaseX,
+            y: GROUND_Y,
+            facing: actorFacing,
+            startMs: nowMs + 135,
+            durationMs: 960,
+          });
+          state.skillFx.push({
+            kind: 'fireball_explosion',
+            x: targetBaseX + awayDir * 24,
+            y: GROUND_Y - 76,
+            facing: actorFacing,
+            startMs: nowMs + 230,
+            durationMs: 740,
+          });
+          state.flashEndMs = nowMs + 320;
+          state.flashColor = 'rgba(239, 68, 68, 0.42)';
         } else if (actorSnap.classId === 'necromancer') {
           spawnLaunch('shadow_cast', 25);
           state.skillFx.push({
@@ -983,7 +1013,7 @@ export function CombatStageCanvas({
 
       // Basic Attacks: Crisp "Spell Leaving → Landing Explosion" for Ranged, and Direct Slash / Claw Marks ON Enemy for Melee!
       if (ev.type === 'attack' || ev.type === 'crit') {
-        if (actorSnap.classId === 'pyromancer') {
+        if (actorSnap.classId === 'pyromancer' || actorSnap.classId === 'megumin') {
           spawnLaunch('fire_cast', 35);
           state.skillFx.push({
             kind: 'fireball_explosion',

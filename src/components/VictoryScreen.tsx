@@ -295,7 +295,6 @@ export function VictoryScreen({
                 <span>HP {champion.stats.maxHp}</span>
                 <span>ATK {champion.stats.atk}</span>
                 <span>ARM {champion.stats.def}</span>
-                <span>SPD {champion.stats.spd}/t</span>
                 <span>ULT +{champion.stats.ultRegen}/t</span>
                 <span>Power {champion.stats.powerRating}</span>
               </div>

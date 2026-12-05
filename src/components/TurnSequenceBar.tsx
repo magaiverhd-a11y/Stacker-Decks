@@ -2120,11 +2120,6 @@ export function TurnSequenceBar({
           <span className="font-display font-bold text-slate-100 whitespace-nowrap tracking-wide">
             {title}
           </span>
-          {typeof spd === 'number' && spd > 0 && (
-            <span className="text-[10px] font-mono tabular-nums text-sky-300 whitespace-nowrap">
-              SPD {spd}/t
-            </span>
-          )}
         </div>
       )}
 

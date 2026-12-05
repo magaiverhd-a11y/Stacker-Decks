@@ -20,6 +20,7 @@ import {
   SkillTree,
 } from '../shared/gameTypes';
 import { AffinityMeterBar, TreeGlyph, TreeIcon } from './AffinityIcons';
+import { buildPassiveLedgerSpec, LedgerCardBody } from './LedgerCardBody';
 
 interface LevelUpDraftModalProps {
   draft: LevelUpDraft;
@@ -193,62 +194,41 @@ export function LevelUpDraftModal({
                     </div>
                   </div>
 
-                  <div>
-                    <h3
-                      className={`font-display font-bold text-slate-50 group-hover:text-amber-300 transition-colors leading-tight ${
-                        isPhone ? 'text-xs' : 'text-lg'
-                      }`}
-                    >
-                      {def.name}
-                    </h3>
-                    {classMatch && (
-                      <p className={`${isPhone ? 'text-[9px]' : 'text-[11px]'} text-amber-300/90 mt-0.5 font-medium`}>
-                        Class Match
-                      </p>
-                    )}
-                  </div>
+                  <LedgerCardBody
+                    spec={
+                      buildPassiveLedgerSpec(skillId, owned?.rank ?? 0, {
+                        classMatch,
+                      })!
+                    }
+                    isPhone={isPhone}
+                  />
 
                   {/* Counter & Rival Info */}
-                  <div
-                    className={`${
-                      isPhone ? 'px-1.5 py-1 text-[8px]' : 'px-2.5 py-1.5 text-[10px]'
-                    } rounded-lg bg-[#0A0E16] border border-white/8 space-y-1`}
-                  >
-                    <div className="flex items-center justify-between gap-1 flex-wrap">
-                      <span className="text-emerald-300">
-                        Beats: <strong>{pathMeta.counters.join(', ')}</strong>
-                      </span>
-                      <span className="text-rose-300">
-                        Weak: <strong>{pathMeta.weakTo.join(', ')}</strong>
-                      </span>
+                  {(patchesThreat || uniqueCountered.length > 0 || patchesNaturalWeakness) && (
+                    <div
+                      className={`${
+                        isPhone ? 'px-1.5 py-1 text-[8px]' : 'px-2.5 py-1.5 text-[10px]'
+                      } rounded-lg bg-white/[0.03] border border-white/8`}
+                    >
+                      {patchesThreat ? (
+                        <div className="inline-flex items-center gap-1 text-sky-300 font-semibold">
+                          <ShieldCheck className="w-3 h-3 shrink-0" />
+                          Covers vs {threatsPresent.join('/')}
+                        </div>
+                      ) : uniqueCountered.length > 0 ? (
+                        <div className="inline-flex items-center gap-1 text-emerald-300 font-semibold">
+                          <Swords className="w-3 h-3 shrink-0" />
+                          Counters {counteredRivalPaths.length}{' '}
+                          {counteredRivalPaths.length === 1 ? 'rival' : 'rivals'}
+                        </div>
+                      ) : (
+                        <div className="inline-flex items-center gap-1 text-sky-300/90 font-medium">
+                          <ShieldCheck className="w-3 h-3 shrink-0" />
+                          Covers {myPrimary} weakness
+                        </div>
+                      )}
                     </div>
-                    {patchesThreat ? (
-                      <div className="inline-flex items-center gap-1 text-sky-300 font-semibold">
-                        <ShieldCheck className="w-3 h-3 shrink-0" />
-                        Covers vs {threatsPresent.join('/')}
-                      </div>
-                    ) : uniqueCountered.length > 0 ? (
-                      <div className="inline-flex items-center gap-1 text-emerald-300 font-semibold">
-                        <Swords className="w-3 h-3 shrink-0" />
-                        Counters {counteredRivalPaths.length} {counteredRivalPaths.length === 1 ? 'rival' : 'rivals'}
-                      </div>
-                    ) : patchesNaturalWeakness ? (
-                      <div className="inline-flex items-center gap-1 text-sky-300/90 font-medium">
-                        <ShieldCheck className="w-3 h-3 shrink-0" />
-                        Covers {myPrimary} weakness
-                      </div>
-                    ) : null}
-                  </div>
-
-                  {/* Stat Path Boost */}
-                  <div className="py-2 px-3 rounded-lg bg-[#161D2A] border border-white/8 text-xs font-mono tabular-nums text-emerald-300 font-semibold">
-                    {def.statSummary}
-                  </div>
-
-                  {/* Combat Skill Mechanic */}
-                  <p className="text-xs text-slate-300 leading-relaxed">
-                    {def.descriptionByRank(nextRank)}
-                  </p>
+                  )}
 
                   {/* Visual Synergy / Cross-Tree Combo Formula Cue */}
                   {unlocks.length > 0 ? (

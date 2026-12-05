@@ -70,6 +70,15 @@ const CLASS_STAGE_THEME: Record<
     strikeDmg: 108,
     ultDmg: 262,
   },
+  megumin: {
+    glow: 'rgba(239, 68, 68, 0.54)',
+    rim: '#ef4444',
+    beam: 'rgba(251, 146, 60, 0.28)',
+    emberColors: ['#fef08a', '#fb923c', '#ef4444', '#dc2626'],
+    filter: 'brightness(0.46) contrast(1.26) sepia(0.28) hue-rotate(-24deg) saturate(1.38)',
+    strikeDmg: 42,
+    ultDmg: 495,
+  },
 };
 
 function drawTrainingDummy(
@@ -421,8 +430,20 @@ export function HeroShowcaseCanvas({
           }
 
           // Flanking dark-fantasy pixel braziers
-          drawArenaBrazier(ctx, 118, GROUND_Y + 8, timeSec, classId === 'pyromancer' || isUltimate);
-          drawArenaBrazier(ctx, W - 118, GROUND_Y + 8, timeSec, classId === 'pyromancer' || isUltimate);
+          drawArenaBrazier(
+            ctx,
+            118,
+            GROUND_Y + 8,
+            timeSec,
+            classId === 'pyromancer' || classId === 'megumin' || isUltimate
+          );
+          drawArenaBrazier(
+            ctx,
+            W - 118,
+            GROUND_Y + 8,
+            timeSec,
+            classId === 'pyromancer' || classId === 'megumin' || isUltimate
+          );
 
           // Draw Armored Training Dummy on the right side
           drawTrainingDummy(ctx, DUMMY_X, GROUND_Y, dummyHitT, dummyHitT);
@@ -551,6 +572,34 @@ export function HeroShowcaseCanvas({
               ctx.beginPath();
               ctx.arc(px, GROUND_Y - 56, 18 + fxT * (isUltimate ? 76 : 48), 0, Math.PI * 2);
               ctx.stroke();
+            } else if (classId === 'megumin') {
+              const px = DUMMY_X;
+              const py = GROUND_Y - 58;
+              // Concentric crimson Explosion magic circles
+              const ringCount = isUltimate ? 3 : 1;
+              for (let r = 0; r < ringCount; r++) {
+                const rad = (24 + r * 24) + fxT * (isUltimate ? 96 + r * 28 : 42);
+                ctx.strokeStyle = r === 0 ? `rgba(254, 240, 138, ${0.95 * fade})` : `rgba(239, 68, 68, ${0.92 * fade})`;
+                ctx.lineWidth = (isUltimate ? 6 - r * 1.2 : 3.5) * fade + 1.2;
+                ctx.beginPath();
+                ctx.arc(px, py, rad, 0, Math.PI * 2);
+                ctx.stroke();
+              }
+              // Massive apocalyptic crimson sky-pillar on Ultimate
+              const width = (isUltimate ? 96 : 30) + Math.sin(fxT * Math.PI) * (isUltimate ? 56 : 18);
+              const height = (isUltimate ? 255 : 120) * Math.min(1, fxT * 2.8);
+              const g = ctx.createLinearGradient(px, GROUND_Y, px, GROUND_Y - height);
+              g.addColorStop(0, `rgba(254, 249, 195, ${0.98 * fade})`);
+              g.addColorStop(0.35, `rgba(249, 115, 22, ${0.92 * fade})`);
+              g.addColorStop(0.75, `rgba(220, 38, 38, ${0.82 * fade})`);
+              g.addColorStop(1, 'rgba(153, 27, 27, 0)');
+              ctx.fillStyle = g;
+              ctx.beginPath();
+              ctx.moveTo(px - width * 0.55, GROUND_Y);
+              ctx.quadraticCurveTo(px - width * 0.8, GROUND_Y - height * 0.48, px, GROUND_Y - height);
+              ctx.quadraticCurveTo(px + width * 0.8, GROUND_Y - height * 0.48, px + width * 0.55, GROUND_Y);
+              ctx.closePath();
+              ctx.fill();
             } else if (classId === 'warden') {
               const arrowRows = isUltimate ? [-26, -13, 0, 13, 26] : [-14, 0, 14];
               const travel = Math.min(1, fxT * 2.2);
@@ -665,17 +714,17 @@ export function HeroShowcaseCanvas({
     <div className="relative overflow-hidden rounded-xl border border-white/15 bg-[#0a0d14] shadow-xl shadow-black/40">
       <div
         className={`relative w-full select-none ${
-          compact ? 'aspect-[720/262] max-h-[196px]' : 'aspect-[720/262] max-h-[262px]'
+          compact ? 'aspect-[720/242] max-h-[148px]' : 'aspect-[720/236] max-h-[196px]'
         }`}
       >
         <canvas ref={canvasRef} className="w-full h-full object-contain block mx-auto" />
 
         {/* Subtle Top-Left Champion Title Overlay */}
-        <div className="pointer-events-none absolute top-3 left-3.5 right-6">
-          <div className="font-display text-lg sm:text-2xl font-bold text-slate-50 drop-shadow leading-tight truncate">
+        <div className="pointer-events-none absolute top-2.5 left-3 right-6">
+          <div className="font-display text-base sm:text-xl font-bold text-slate-50 drop-shadow leading-tight truncate">
             {heroName}
           </div>
-          <div className="text-[11px] sm:text-xs font-medium text-amber-300 drop-shadow truncate">
+          <div className="text-[10px] sm:text-xs font-medium text-amber-300 drop-shadow truncate">
             {role}
           </div>
         </div>

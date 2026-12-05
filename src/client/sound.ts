@@ -435,6 +435,14 @@ class SoundEngine {
         this.playTone(311.13, 293.66, 0.38, 'sawtooth', 0.042);
         this.playBell(466.16, 0.42, 0.05, 0.03);
         break;
+      case 'megumin':
+        // Dramatic chanting bell + thunderous crimson explosion boom
+        this.playBell(587.33, 0.22, 0.05, 0);
+        this.playBell(880.0, 0.28, 0.055, 0.055);
+        this.playDrum(150, 34, 0.42, 0.17, 0.1);
+        this.playNoise(0.32, 0.095, 0.1, 1400, 'bandpass');
+        this.playBrass(220, 0.38, 0.058, 0.11, 2200);
+        break;
     }
   }
 

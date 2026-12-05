@@ -91,11 +91,37 @@ export const STAGE_PICK_PLAN: StagePickSpec[] = [
  */
 export const ALL_SKILL_TREES: BuildPathId[] = [
   'Warrior',
+  'Bloodbath',
   'Thief',
+  'Minstrel',
   'Ranger',
+  'Beastmaster',
   'Wizard',
+  'Explosion',
   'Necromancer',
+  'Witch',
 ];
+
+/**
+ * Paths that currently have complete playable Active/Passive card packs enabled for live drafting.
+ * Newly architected paths unlock here phase-by-phase as their bespoke card packs arrive.
+ */
+export const DRAFTABLE_PATHS: BuildPathId[] = [
+  'Warrior',
+  'Bloodbath',
+  'Thief',
+  'Minstrel',
+  'Ranger',
+  'Beastmaster',
+  'Wizard',
+  'Explosion',
+  'Necromancer',
+  'Witch',
+];
+
+export function isPathDraftable(path: BuildPathId): boolean {
+  return DRAFTABLE_PATHS.includes(path);
+}
 
 export const PATH_SYNERGY_THRESHOLDS = [4, 8, 16, 32] as const;
 
@@ -105,15 +131,21 @@ export const CLASS_STARTING_PATH: Record<HeroClassId, BuildPathId> = {
   warden: 'Ranger',
   pyromancer: 'Wizard',
   necromancer: 'Necromancer',
+  megumin: 'Explosion',
 };
 
 export function createEmptyPathCardCounts(): Record<BuildPathId, number> {
   return {
     Warrior: 0,
+    Bloodbath: 0,
     Thief: 0,
+    Minstrel: 0,
     Ranger: 0,
+    Beastmaster: 0,
     Wizard: 0,
+    Explosion: 0,
     Necromancer: 0,
+    Witch: 0,
   };
 }
 
@@ -141,9 +173,9 @@ export const BUILD_PATH_META: Record<BuildPathId, BuildPathMeta> = {
     summary:
       'Frontline juggernaut path focused on heavy Armor, regenerating Shields, and punishing Thorns retaliation. Stack Warrior cards to scale Iron Bastion into an unbreakable fortress.',
     counters: ['Thief', 'Ranger'],
-    weakTo: ['Wizard', 'Necromancer'],
-    whyStrong: 'Thorns punishes rapid Thief strikes; heavy Shields & Armor soak Ranger pack bursts.',
-    whyWeak: 'Wizard arcane beams shatter shields; Necromancer true curses ignore Armor.',
+    weakTo: ['Wizard', 'Necromancer', 'Witch'],
+    whyStrong: 'Thorns punishes rapid Thief & Ranger multi-strikes; heavy Shields soak physical volleys.',
+    whyWeak: 'Wizard arcane beams shatter shields; Necromancer curses & Witch hexes bypass heavy Armor.',
     tiers: [
       {
         threshold: 4,
@@ -171,16 +203,54 @@ export const BUILD_PATH_META: Record<BuildPathId, BuildPathMeta> = {
       },
     ],
   },
+  Bloodbath: {
+    id: 'Bloodbath',
+    displayName: 'Bloodbath Path',
+    passiveName: 'Crimson Frenzy',
+    shortRole: 'High HP · Low-Life Fury · Multi-Strikes',
+    summary:
+      'Berserker path built on massive Health pools, escalating Strength as your HP drops, and relentless multi-strike flurries. The closer you stand to death, the harder every swing cleaves.',
+    counters: ['Wizard', 'Minstrel'],
+    weakTo: ['Thief', 'Witch'],
+    whyStrong: 'Huge HP pools survive Wizard burst & relentless flurries overwhelm Minstrel dodges.',
+    whyWeak: 'Thief executes delete low-HP berserkers; Witch Hexes strip raw berserk ATK.',
+    tiers: [
+      {
+        threshold: 4,
+        title: 'Crimson Frenzy I',
+        shortEffect: '+55 HP · +4 ATK · +10 ATK below 60% HP',
+        detail: 'Gain +55 Max HP, +4 ATK, and +10 Enrage ATK whenever below 60% HP.',
+      },
+      {
+        threshold: 8,
+        title: 'Crimson Frenzy II',
+        shortEffect: '+120 HP · +9 ATK · +20 ATK <60% · Extra Strike/3rd',
+        detail: 'Gain +120 Max HP, +20 Enrage ATK below 60% HP, and launch an Extra Frenzy Strike every 3rd attack.',
+      },
+      {
+        threshold: 16,
+        title: 'Crimson Frenzy III',
+        shortEffect: '+210 HP · +16 ATK · +34 ATK <50% · Fury Strike/2nd',
+        detail: 'Gain +210 Max HP, +34 Enrage ATK below 50% HP, and unleash a Frenzy Strike every 2nd attack while enraged.',
+      },
+      {
+        threshold: 32,
+        title: 'Crimson Frenzy IV',
+        shortEffect: '+340 HP · +28 ATK · +54 ATK <50% · Bloodlust Drain',
+        detail: 'Unstoppable Berserker: +340 Max HP, +54 Enrage ATK, +10 Drain while enraged, and brutal 2nd-hit Frenzy strikes.',
+      },
+    ],
+  },
   Thief: {
     id: 'Thief',
-    displayName: "Thief's Path",
+    displayName: 'Assassin Path',
     passiveName: 'Shadow Tempo',
-    shortRole: 'Speed · Crits · Executes',
+    shortRole: 'Crits · Multi-Strikes · Executes',
     summary:
-      'High-tempo assassin path built on rapid multi-strikes, Armor shred, faster Critical Hit cadence, and lethal low-HP executes. Stack Thief cards to accelerate Shadow Tempo.',
-    counters: ['Ranger', 'Wizard'],
+      'High-tempo assassin path built on rapid multi-strikes, Armor shred, faster Critical Hit cadence, and lethal low-HP executes. Stack Assassin cards to accelerate Shadow Tempo.',
+    counters: ['Ranger', 'Wizard', 'Bloodbath'],
     weakTo: ['Warrior', 'Necromancer'],
-    whyStrong: 'Blitz crits delete Rangers before pets scale & burst Wizards before shields cycle.',
+    whyStrong: 'Blitz crits delete Rangers & Wizards fast and execute low-HP Bloodbath berserkers.',
     whyWeak: 'Warrior Thorns punishes rapid attacks; Necromancer drain & curses outlast chip.',
     tiers: [
       {
@@ -198,52 +268,128 @@ export const BUILD_PATH_META: Record<BuildPathId, BuildPathMeta> = {
       {
         threshold: 16,
         title: 'Shadow Tempo III',
-        shortEffect: '+22 ATK · +3 CRIT · +1 SPD · +34 Shock',
-        detail: 'Gain +22 ATK, +3 Crit Tempo, +1 Attack/Turn, and +34 true Shock every 2nd attack.',
+        shortEffect: '+22 ATK · +3 CRIT · +34 Shock · 3rd Atk Strikes Again',
+        detail: 'Gain +22 ATK, +3 Crit Tempo, +34 true Shock every 2nd attack, and launch a bonus Strike every 3rd attack.',
       },
       {
         threshold: 32,
         title: 'Shadow Tempo IV',
-        shortEffect: '+38 ATK · +5 CRIT · +1 SPD · +52 Shock',
-        detail: 'Gain +38 ATK, +5 Crit Tempo, +1 Attack/Turn, +52 true Shock, and +28 bonus Crit dmg.',
+        shortEffect: '+38 ATK · +5 CRIT · +52 Shock · 2nd Atk Strikes Again',
+        detail: 'Gain +38 ATK, +5 Crit Tempo, +52 true Shock, +28 Crit dmg, and launch a bonus Strike every 2nd attack.',
+      },
+    ],
+  },
+  Minstrel: {
+    id: 'Minstrel',
+    displayName: 'Minstrel Path',
+    passiveName: 'Ballad of Evasion',
+    shortRole: 'Dodges · Performance · Criticals',
+    summary:
+      'Dashing battle-bard path that weaves rhythmic Dodges to sidestep heavy blows, builds Performance Encore stacks, and turns evaded hits into lethal critical crescendos.',
+    counters: ['Explosion', 'Warrior'],
+    weakTo: ['Bloodbath', 'Ranger'],
+    whyStrong: 'Timed Dodges completely sidestep slow heavy nukes and convert enemy tempo into Crit Encores.',
+    whyWeak: 'Relentless Bloodbath flurries and Ranger precision volleys burn through Dodge charges.',
+    tiers: [
+      {
+        threshold: 4,
+        title: 'Ballad of Evasion I',
+        shortEffect: '+5 ATK · +1 CRIT · Dodge every 4th Hit (+1 Encore)',
+        detail: 'Gain +5 ATK & +1 Crit Tempo. Evade every 4th incoming attack (halving/dodging dmg) and gain +1 Performance.',
+      },
+      {
+        threshold: 8,
+        title: 'Ballad of Evasion II',
+        shortEffect: '+10 ATK · +2 CRIT · Dodge every 3rd Hit · +6 ATK/Encore',
+        detail: 'Sidestep every 3rd incoming attack cleanly; each Performance stack grants +6 ATK & +1 Crit Tempo.',
+      },
+      {
+        threshold: 16,
+        title: 'Ballad of Evasion III',
+        shortEffect: '+18 ATK · +3 CRIT · Dodge Counter-Riposte · +16 Crit',
+        detail: 'Every Dodge triggers a melodic Riposte dealing 26 piercing dmg and adds +16 flat Critical damage.',
+      },
+      {
+        threshold: 32,
+        title: 'Ballad of Evasion IV',
+        shortEffect: '+30 ATK · +5 CRIT · Dodge every 2nd Hit · Grand Encore',
+        detail: 'Grand Virtuoso: Dodge every 2nd incoming attack, Riposte for 44 piercing dmg, and add +32 flat Crit dmg.',
       },
     ],
   },
   Ranger: {
     id: 'Ranger',
     displayName: 'Ranger Path',
-    passiveName: 'Pack Hunt',
-    shortRole: 'Companions · Volleys · Sustain',
+    passiveName: 'Deadeye Volley',
+    shortRole: 'Companions · Multi-Strikes · Precision',
     summary:
-      'Wilderness hunter path commanding empowered Battle Companions (or a Spirit Wolf if solo), piercing arrow volleys, and steady sustain. Stack Ranger cards to unleash Pack Hunt.',
-    counters: ['Wizard', 'Necromancer'],
+      'Marksman path combining armor-piercing precision shots, rhythmic multi-arrow volleys, and a flanking Spotter Companion. Stack Ranger cards to turn every turn into a lethal hail of arrows.',
+    counters: ['Wizard', 'Minstrel'],
     weakTo: ['Warrior', 'Thief'],
-    whyStrong: 'Dual-unit Companion pressure overwhelms Wizards & bypasses Necromancer anti-heal.',
-    whyWeak: 'Warrior Armor blunts arrows; Thief speed rushes down the hero before the pack snowballs.',
+    whyStrong: 'Armor-piercing arrow volleys and flanking companion shots shred Minstrel dodges & Wizard wards.',
+    whyWeak: 'Warrior Thorns & heavy Shields blunt multi-arrow volleys; Thief rushdown closes the gap fast.',
     tiers: [
       {
         threshold: 4,
-        title: 'Pack Hunt I',
-        shortEffect: '+25 HP · +5 ATK · Spirit Wolf · +12 Pet',
-        detail: 'Summon a Spirit Wolf if solo and empower all Companion actions by +12 flat power.',
+        title: 'Deadeye Volley I',
+        shortEffect: '+7 ATK · +1 CRIT · +5 Pierce · Spotter Wolf',
+        detail: 'Gain +7 ATK, +1 Crit Tempo, ignore 5 enemy Armor on attacks, and summon a Spirit Wolf if solo.',
       },
       {
         threshold: 8,
-        title: 'Pack Hunt II',
-        shortEffect: '+55 HP · +10 ATK · Pet Every Turn · +24 Pet',
-        detail: 'Companion acts EVERY Turn with +24 flat power, +55 HP, and +10 ATK.',
+        title: 'Deadeye Volley II',
+        shortEffect: '+14 ATK · +2 CRIT · +9 Pierce · Volley every 3rd Atk',
+        detail: 'Ignore 9 Armor, empower Companion by +18 power, and fire an extra Precision Arrow every 3rd attack.',
       },
       {
         threshold: 16,
-        title: 'Pack Hunt III',
-        shortEffect: '+100 HP · +18 ATK · +4 Drain · +40 Pet & Heal',
-        detail: 'Companion acts every turn with +40 flat power and heals Hero +15 HP per strike.',
+        title: 'Deadeye Volley III',
+        shortEffect: '+24 ATK · +3 CRIT · +14 Pierce · Pet Every Turn',
+        detail: 'Companion acts every turn (+30 power), attacks ignore 14 Armor, and every 3rd attack fires a lethal Volley.',
       },
       {
         threshold: 32,
-        title: 'Pack Hunt IV',
-        shortEffect: '+175 HP · +30 ATK · +8 Drain · +64 Pet (Pierce)',
-        detail: 'Apex Pack: Companion strikes every turn for +64 power ignoring 10 enemy Armor.',
+        title: 'Deadeye Volley IV',
+        shortEffect: '+38 ATK · +5 CRIT · +20 Pierce · Volley every 2nd Atk',
+        detail: 'Apex Deadeye: Ignore 20 Armor, +46 Companion power every turn, and loose an extra Precision Arrow every 2nd attack.',
+      },
+    ],
+  },
+  Beastmaster: {
+    id: 'Beastmaster',
+    displayName: 'Beastmaster Path',
+    passiveName: 'Alpha Pack',
+    shortRole: 'Companions · Pack Scaling · High HP',
+    summary:
+      'Primal pack-leader path with towering Hero Health and hyper-scaled Battle Companions that grow stronger every turn, shielding and healing the pack through prolonged arena wars.',
+    counters: ['Necromancer', 'Explosion'],
+    weakTo: ['Thief', 'Witch'],
+    whyStrong: 'High HP pools and dual-unit Companion pressure outlast Necromancer curses and survive Explosion nukes.',
+    whyWeak: 'Thief executes bypass pet scaling by deleting the handler; Witch Hexes weaken pack momentum.',
+    tiers: [
+      {
+        threshold: 4,
+        title: 'Alpha Pack I',
+        shortEffect: '+55 HP · Spirit Wolf · +16 Pet Power',
+        detail: 'Gain +55 Max HP, summon a Spirit Wolf if solo, and empower all Companion strikes by +16 flat power.',
+      },
+      {
+        threshold: 8,
+        title: 'Alpha Pack II',
+        shortEffect: '+115 HP · Pet Every Turn · +32 Pet Power',
+        detail: 'Gain +115 Max HP; Companions act EVERY Turn with +32 flat power.',
+      },
+      {
+        threshold: 16,
+        title: 'Alpha Pack III',
+        shortEffect: '+200 HP · +54 Pet Power · +22 HP Heal/Pet Strike',
+        detail: 'Gain +200 Max HP; Companions strike every turn for +54 power and restore +22 HP to the Hero.',
+      },
+      {
+        threshold: 32,
+        title: 'Alpha Pack IV',
+        shortEffect: '+330 HP · +86 Pet Power · +36 Heal & +14 Pierce',
+        detail: 'Apex Alpha: +330 Max HP; Companions strike every turn for +86 power ignoring 14 Armor and healing +36 HP.',
       },
     ],
   },
@@ -251,13 +397,13 @@ export const BUILD_PATH_META: Record<BuildPathId, BuildPathMeta> = {
     id: 'Wizard',
     displayName: 'Wizard Path',
     passiveName: 'Arcane Resonance',
-    shortRole: 'Spells · Relics · Mana Surge',
+    shortRole: 'Arcane Burst · Shield Shatter · Ult Cycling',
     summary:
-      'Spellcraft & Relic mastery path that supercharges Equipped Relics, boosts per-turn Ultimate Mana, and fires true-damage elemental blasts. Stack Wizard cards to amplify Arcane Resonance.',
+      'Spellcraft & Relic mastery path that supercharges Equipped Relics, shatters enemy Shields, accelerates Ultimate Mana cycling, and fires true-damage elemental blasts.',
     counters: ['Necromancer', 'Warrior'],
     weakTo: ['Thief', 'Ranger'],
-    whyStrong: 'True fire & Relic beams shatter Warrior Armor; Arcane wards out-burst Necromancers.',
-    whyWeak: 'Thief crits burst fragile mages; Ranger dual-unit Companion pressure breaks arcane wards.',
+    whyStrong: 'True fire & Relic beams shatter Warrior Shields & Armor; Arcane wards out-burst Necromancers.',
+    whyWeak: 'Thief crits burst fragile mages; Ranger piercing volleys crack arcane wards quickly.',
     tiers: [
       {
         threshold: 4,
@@ -285,17 +431,55 @@ export const BUILD_PATH_META: Record<BuildPathId, BuildPathMeta> = {
       },
     ],
   },
+  Explosion: {
+    id: 'Explosion',
+    displayName: 'Explosion Path',
+    passiveName: 'Crimson Chant',
+    shortRole: 'Ult Cycling · Ult Power · Companions',
+    summary:
+      'All-or-nothing crimson arch-magic path built around surviving behind loyal Companions while chanting toward 100 ULT, then unleashing ONE apocalyptic EXPLOSION!!! to end the duel.',
+    counters: ['Warrior', 'Witch'],
+    weakTo: ['Minstrel', 'Beastmaster'],
+    whyStrong: 'Apocalyptic true-damage Ultimates vaporize slow Warrior & Witch attrition builds in one blast.',
+    whyWeak: 'Minstrel timed Dodges and massive Beastmaster HP pools survive the single cataclysmic blast.',
+    tiers: [
+      {
+        threshold: 4,
+        title: 'Crimson Chant I',
+        shortEffect: '+4 ULT/t · +35% Ult Dmg · +25 Bodyguard Shd',
+        detail: 'Gain +4 ULT/turn, +25 opening Shield while chanting, and boost Ultimate damage by +35%.',
+      },
+      {
+        threshold: 8,
+        title: 'Crimson Chant II',
+        shortEffect: '+8 ULT/t · +70% Ult Dmg · Pet Guard (+20 Shd)',
+        detail: 'Gain +8 ULT/turn, +70% Ultimate damage, and Companion actions raise +20 protective Shield.',
+      },
+      {
+        threshold: 16,
+        title: 'Crimson Chant III',
+        shortEffect: '+12 ULT/t · +115% Ult Dmg · +60 Opening Shd',
+        detail: 'Gain +12 ULT/turn, +60 opening Shield, and empower your Ultimate by +115% raw cataclysmic damage.',
+      },
+      {
+        threshold: 32,
+        title: 'Crimson Chant IV',
+        shortEffect: '+18 ULT/t · +175% Ult Dmg · True Obliteration',
+        detail: 'EX-PLO-SION!! Gain +18 ULT/turn, +100 opening Shield, and unleash +175% Ultimate power that ignores Shields & Armor.',
+      },
+    ],
+  },
   Necromancer: {
     id: 'Necromancer',
     displayName: 'Necromancer Path',
     passiveName: 'Soul Blight',
-    shortRole: 'Curses · True DoT · Drain',
+    shortRole: 'Curses · True Damage · Lifesteal Drain',
     summary:
       'Forbidden dark-arts path that stacks true-damage Blight Curses ignoring Armor, cuts enemy healing by a flat amount, and drains enemy HP. Stack Necromancer cards to deepen Soul Blight.',
     counters: ['Warrior', 'Thief'],
-    weakTo: ['Ranger', 'Wizard'],
+    weakTo: ['Beastmaster', 'Wizard'],
     whyStrong: 'True Blight Curses melt Warrior Armor; flat Drain & anti-heal out-sustain Thief strikes.',
-    whyWeak: 'Ranger Companions bypass curses; Wizard elemental burst ends fights before Curses stack.',
+    whyWeak: 'Beastmaster Companions overwhelm slow drain; Wizard elemental burst ends fights before Curses stack.',
     tiers: [
       {
         threshold: 4,
@@ -320,6 +504,44 @@ export const BUILD_PATH_META: Record<BuildPathId, BuildPathMeta> = {
         title: 'Soul Blight IV',
         shortEffect: '+34 ATK · +14 Drain · Cap 9 · 30/stk +20 HP',
         detail: 'Curse cap rises to 9, deals 30 true dmg/stack, and siphons +20 HP per tick.',
+      },
+    ],
+  },
+  Witch: {
+    id: 'Witch',
+    displayName: "Witch's Path",
+    passiveName: 'Cauldron Hex',
+    shortRole: 'Hexes · Brew Stacks · Cauldron Detonation',
+    summary:
+      'Cunning coven-alchemy path that cripples enemy Attack & Armor with wicked Hexes, mixes Volatile Brew stacks on every strike, and detonates the cauldron every 3rd turn while sipping healing Elixirs.',
+    counters: ['Warrior', 'Bloodbath', 'Beastmaster'],
+    weakTo: ['Thief', 'Explosion'],
+    whyStrong: 'Hex debuffs cripple Bloodbath & Warrior offense while Cauldron Detonations melt high-HP bruisers.',
+    whyWeak: 'Thief rapid executes and Explosion one-shot Ultimates end the fight before the Cauldron boils over.',
+    tiers: [
+      {
+        threshold: 4,
+        title: 'Cauldron Hex I',
+        shortEffect: '+35 HP · +4 ATK · Hex (-4 ATK) · +1 Brew',
+        detail: 'Attacks Hex the foe (-4 enemy ATK) and add +1 Volatile Brew stack to the Cauldron.',
+      },
+      {
+        threshold: 8,
+        title: 'Cauldron Hex II',
+        shortEffect: '+75 HP · +9 ATK · Detonate/3t (12/Brew) · +16 HP',
+        detail: 'Every 3rd turn, Cauldron detonates all Brews (12 true dmg/Brew) and restores +16 Elixir HP.',
+      },
+      {
+        threshold: 16,
+        title: 'Cauldron Hex III',
+        shortEffect: '+130 HP · +16 ATK · Hex (-8 ATK/-4 ARM) · 18/Brew',
+        detail: 'Hex weakens enemy by -8 ATK & -4 Armor; Cauldron deals 18 true dmg/Brew & restores +28 HP.',
+      },
+      {
+        threshold: 32,
+        title: 'Cauldron Hex IV',
+        shortEffect: '+220 HP · +28 ATK · Hex (-12 ATK/-7 ARM) · 28/Brew',
+        detail: 'Grand Grimoire: Hex cripples -12 ATK & -7 Armor; Cauldron explodes for 28 true dmg/Brew, +45 HP & +25 Shield.',
       },
     ],
   },
@@ -367,22 +589,22 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassDefinition> = {
     id: 'shadowblade',
     name: 'Shadowblade',
     role: 'Swift Assassin',
-    tagline: 'Starts at 2 Attacks/Turn with Every-4-Attacks Critical Hits and Armor shred.',
+    tagline: 'Precision Critical Hits, Armor shred, and rhythmic bonus follow-up strikes.',
     ultimateName: 'Eclipse Severance',
     ultimateDescription:
       'At 100 ULT: Guaranteed Critical Strike for 2×ATK + 35 dmg (ignores 12 Armor).',
     baseStats: {
-      maxHp: 130,
-      atk: 12,
+      maxHp: 145,
+      atk: 19,
       def: 3,
-      spd: 2,
-      crit: 3,
+      spd: 1,
+      crit: 4,
       lifesteal: 3,
-      ultRegen: 18,
+      ultRegen: 20,
     },
     growthPerLevel: {
-      maxHp: 18,
-      atk: 3,
+      maxHp: 20,
+      atk: 4,
       def: 1,
       spd: 0,
     },
@@ -441,22 +663,22 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassDefinition> = {
     id: 'warden',
     name: 'Warden',
     role: 'Precision Hunter',
-    tagline: '2 Attacks/Turn with built-in HP Drain, Companion commands, and healing Ultimates.',
+    tagline: 'Built-in HP Drain, empowered Battle Companions, and healing Ultimates.',
     ultimateName: 'Crimson Storm Volley',
     ultimateDescription:
       'At 100 ULT: Fires spirit arrows for 45 + ATK damage and heals +40 flat HP.',
     baseStats: {
-      maxHp: 155,
-      atk: 14,
+      maxHp: 165,
+      atk: 20,
       def: 5,
-      spd: 2,
-      crit: 1,
-      lifesteal: 5,
-      ultRegen: 18,
+      spd: 1,
+      crit: 2,
+      lifesteal: 6,
+      ultRegen: 20,
     },
     growthPerLevel: {
-      maxHp: 20,
-      atk: 3,
+      maxHp: 22,
+      atk: 4,
       def: 1,
       spd: 0,
     },
@@ -511,6 +733,43 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassDefinition> = {
       'necromancer_wither_burst',
     ],
   },
+  megumin: {
+    id: 'megumin',
+    name: 'Megumin',
+    role: 'Crimson Arch-Wizard',
+    tagline: 'All-or-nothing joke champion: hide behind wards & Chomusuke while chanting to 100 ULT, fire ONE apocalyptic EXPLOSION!!!, then collapse!',
+    ultimateName: 'EX-PLO-SION!!!',
+    ultimateDescription:
+      'At 100 ULT: Unleashes 125 + 2×ATK true annihilation (+18/Chant, shatters Shields!), then collapses exhausted for 2 turns!',
+    baseStats: {
+      maxHp: 148,
+      atk: 14,
+      def: 4,
+      spd: 1,
+      crit: 0,
+      lifesteal: 0,
+      ultRegen: 26,
+    },
+    growthPerLevel: {
+      maxHp: 21,
+      atk: 2,
+      def: 1,
+      spd: 0,
+    },
+    affinityCards: ['megumin_chant_verse', 'explosion_apocalypse_rite'],
+    affinityBonusText: '+8 bonus ULT Mana & +1 extra Chant stack on Chant Verse or Apocalypse Rite',
+    prepOptions: ['megumin_crimson_chant', 'megumin_chomusuke_guard', 'megumin_eyepatch_seal'],
+    ultimateOptions: [
+      'megumin_explosion',
+      'megumin_crimson_nova',
+      'megumin_bakuretsu_finale',
+    ],
+    starterSkillOptions: [
+      'megumin_chant_verse',
+      'megumin_staff_bonk',
+      'megumin_familiar_shield',
+    ],
+  },
 };
 
 export const HERO_CLASS_LIST: HeroClassDefinition[] = [
@@ -519,6 +778,7 @@ export const HERO_CLASS_LIST: HeroClassDefinition[] = [
   HERO_CLASSES.pyromancer,
   HERO_CLASSES.warden,
   HERO_CLASSES.necromancer,
+  HERO_CLASSES.megumin,
 ];
 
 /**
@@ -559,7 +819,7 @@ export const PREP_SKILL_CATALOG: Record<PrepSkillId, PrepSkillDefinition> = {
     name: 'Shadow Quickstep',
     path: 'Thief',
     shortTag: '+2 Init · +10 ATK',
-    description: 'Battle Start: Gain +2 Initiative on the opening Dice + SPD roll and +10 ATK.',
+    description: 'Battle Start: Gain +2 Initiative on the opening Dice roll and +10 ATK.',
   },
   shadowblade_keen_edge: {
     id: 'shadowblade_keen_edge',
@@ -654,6 +914,32 @@ export const PREP_SKILL_CATALOG: Record<PrepSkillId, PrepSkillDefinition> = {
     path: 'Necromancer',
     shortTag: '+20 ULT · +6 Drain',
     description: 'Battle Start: Surge +20 Ultimate Mana immediately and gain +6 flat HP Drain per hit.',
+  },
+
+  // Megumin (3) -> Explosion
+  megumin_crimson_chant: {
+    id: 'megumin_crimson_chant',
+    classId: 'megumin',
+    name: 'Crimson Chant',
+    path: 'Explosion',
+    shortTag: '+28 ULT · +30 Shd · +2 Chant',
+    description: 'Battle Start: Start with +28 ULT Mana, +30 Shield & +2 Chant stacks (each Chant boosts Ultimate dmg)!',
+  },
+  megumin_chomusuke_guard: {
+    id: 'megumin_chomusuke_guard',
+    classId: 'megumin',
+    name: "Chomusuke's Watch",
+    path: 'Explosion',
+    shortTag: '+50 Shd · +20 ULT · +Pet',
+    description: 'Battle Start: Raise +50 protective Shield, +20 ULT Mana & empower your Familiar by +16 Pack Power!',
+  },
+  megumin_eyepatch_seal: {
+    id: 'megumin_eyepatch_seal',
+    classId: 'megumin',
+    name: 'Unseal the Eyepatch',
+    path: 'Explosion',
+    shortTag: '+6 ULT/t · +4 Chant · +20 Shd',
+    description: 'Battle Start: Unleash crimson power for +6 ULT/turn all duel, +20 Shield & +4 Chant stacks!',
   },
 };
 
@@ -800,6 +1086,32 @@ export const ULTIMATE_CHOICE_CATALOG: Record<UltimateChoiceId, UltimateChoiceDef
     path: 'Necromancer',
     shortTag: '+45 HP · +65 Shd · +2 Curse',
     description: 'At 100 ULT: Restore +45 HP, conjure +65 Shield, and inflict +2 Blight Curses.',
+  },
+
+  // Megumin (3) -> Explosion
+  megumin_explosion: {
+    id: 'megumin_explosion',
+    classId: 'megumin',
+    name: 'EX-PLO-SION!!!',
+    path: 'Explosion',
+    shortTag: '125+2×ATK True · +18/Chant',
+    description: 'At 100 ULT: Obliterate the foe for 125 + 2×ATK true dmg (+18 per Chant, shatters Shields!), then collapse exhausted for 2 turns!',
+  },
+  megumin_crimson_nova: {
+    id: 'megumin_crimson_nova',
+    classId: 'megumin',
+    name: 'Crimson Cataclysm',
+    path: 'Explosion',
+    shortTag: '105+2×ATK True · +55 Shd',
+    description: 'At 100 ULT: Blast for 105 + 2×ATK true dmg (+14/Chant), shred -6 Armor & raise +55 Shield before collapsing for 2 turns!',
+  },
+  megumin_bakuretsu_finale: {
+    id: 'megumin_bakuretsu_finale',
+    classId: 'megumin',
+    name: 'Bakuretsu Finale',
+    path: 'Explosion',
+    shortTag: '145+2×ATK True · Pet Finisher',
+    description: 'At 100 ULT: Unleash 145 + 2×ATK true obliteration (+22/Chant, ignores Shields!) & cue a Companion finisher — collapses for 2 turns!',
   },
 };
 
@@ -1159,20 +1471,20 @@ export const TURN_CARD_CATALOG: Record<TurnCardId, TurnCardDefinition> = {
   },
   wild_shot: {
     id: 'wild_shot',
-    name: 'Pack Shot',
+    name: 'Spotter Shot',
     path: 'Ranger',
     kindLabel: 'Command',
     cooldownTurns: 1,
-    shortTag: (s) => `${[18, 28, 40, 54][s - 1] ?? 18} dmg · +${[12, 20, 30, 42][s - 1] ?? 12} HP`,
+    shortTag: (s) => `${[18, 28, 40, 54][s - 1] ?? 18} pierce · Spotter`,
     descriptionByStacks: (s) => {
       const i = Math.max(0, Math.min(3, s - 1));
-      return `CD 1 (Stackable). Deal ${[18, 28, 40, 54][i]} + ½ATK dmg, heal +${[12, 20, 30, 42][i]} HP & command a Companion strike!`;
+      return `CD 1 (Stackable). Fire a piercing arrow (ignores 8 Armor) for ${[18, 28, 40, 54][i]} + ½ATK dmg, heal +${[10, 16, 24, 34][i]} HP & cue a Companion strike!`;
     },
   },
   alpha_roar: {
     id: 'alpha_roar',
     name: 'Alpha Roar',
-    path: 'Ranger',
+    path: 'Beastmaster',
     kindLabel: 'Command',
     cooldownTurns: 3,
     shortTag: (s) => `Pet +${[20, 34, 50, 68][s - 1] ?? 20} · +${[22, 34, 48, 64][s - 1] ?? 22} Shd`,
@@ -1273,7 +1585,7 @@ export const TURN_CARD_CATALOG: Record<TurnCardId, TurnCardDefinition> = {
   beastmaster_primal_stampede: {
     id: 'beastmaster_primal_stampede',
     name: 'Primal Stampede',
-    path: 'Ranger',
+    path: 'Beastmaster',
     kindLabel: 'Command',
     cooldownTurns: 3,
     highTier: true,
@@ -1445,6 +1757,434 @@ export const TURN_CARD_CATALOG: Record<TurnCardId, TurnCardDefinition> = {
       return `CD 3. Unleash 3 shadow strikes for ${[20, 30, 42, 56][i]} + ½ATK each (ignores 10 Armor) and raise +${[22, 34, 48, 64][i]} Shield.`;
     },
   },
+
+  // === 6 BLOODBATH PATH ACTIVE SKILLS ===
+  bloodbath_rending_cleave: {
+    id: 'bloodbath_rending_cleave',
+    name: 'Rending Cleave',
+    path: 'Bloodbath',
+    kindLabel: 'Strike',
+    cooldownTurns: 1,
+    shortTag: (s) => `${[18, 28, 40, 54][s - 1] ?? 18} (+Enrage) · +HP`,
+    descriptionByStacks: (s) => {
+      const i = Math.max(0, Math.min(3, s - 1));
+      return `CD 1. Cleave for ${[18, 28, 40, 54][i]} + ATK dmg (+${[16, 26, 38, 52][i]} while below 60% HP) & heal +${[8, 12, 18, 26][i]} HP.`;
+    },
+  },
+  bloodbath_crimson_flurry: {
+    id: 'bloodbath_crimson_flurry',
+    name: 'Crimson Flurry',
+    path: 'Bloodbath',
+    kindLabel: 'Strike',
+    cooldownTurns: 1,
+    shortTag: (s) => `2–3x ${[12, 18, 26, 36][s - 1] ?? 12} · Fury`,
+    descriptionByStacks: (s) => {
+      const i = Math.max(0, Math.min(3, s - 1));
+      return `CD 1. Strike TWICE for ${[12, 18, 26, 36][i]} + ½ATK each (launches 3 strikes while below 60% HP!).`;
+    },
+  },
+  bloodbath_blood_sacrifice: {
+    id: 'bloodbath_blood_sacrifice',
+    name: 'Blood Pact',
+    path: 'Bloodbath',
+    kindLabel: 'Strike',
+    cooldownTurns: 2,
+    shortTag: (s) => `-15 HP · +${[8, 12, 18, 24][s - 1] ?? 8} ATK · Pierce`,
+    descriptionByStacks: (s) => {
+      const i = Math.max(0, Math.min(3, s - 1));
+      return `CD 2. Sacrifice 15 HP (non-fatal) to gain +${[8, 12, 18, 24][i]} ATK all duel & slam for ${[28, 42, 58, 78][i]} + ATK piercing dmg (ignores 10 Armor).`;
+    },
+  },
+  bloodbath_savage_rampage: {
+    id: 'bloodbath_savage_rampage',
+    name: 'Savage Rampage',
+    path: 'Bloodbath',
+    kindLabel: 'Strike',
+    cooldownTurns: 2,
+    shortTag: (s) => `2x ${[18, 28, 40, 54][s - 1] ?? 18} · -${[2, 3, 4, 5][s - 1] ?? 2} ARM`,
+    descriptionByStacks: (s) => {
+      const i = Math.max(0, Math.min(3, s - 1));
+      return `CD 2. Unleashes 2 savage cleaves for ${[18, 28, 40, 54][i]} + ½ATK each (ignores 8 Armor) & shreds -${[2, 3, 4, 5][i]} Armor.`;
+    },
+  },
+  bloodbath_undying_roar: {
+    id: 'bloodbath_undying_roar',
+    name: 'Undying Roar',
+    path: 'Bloodbath',
+    kindLabel: 'Guard',
+    cooldownTurns: 2,
+    shortTag: (s) => `+${[32, 48, 66, 88][s - 1] ?? 32} HP · +${[24, 36, 50, 66][s - 1] ?? 24} Shd`,
+    descriptionByStacks: (s) => {
+      const i = Math.max(0, Math.min(3, s - 1));
+      return `CD 2. Roar to restore +${[32, 48, 66, 88][i]} HP (+${[24, 36, 50, 68][i]} extra below half HP) and raise +${[24, 36, 50, 66][i]} Shield.`;
+    },
+  },
+  bloodbath_berserker_cataclysm: {
+    id: 'bloodbath_berserker_cataclysm',
+    name: 'Berserker Cataclysm',
+    path: 'Bloodbath',
+    kindLabel: 'Strike',
+    cooldownTurns: 3,
+    highTier: true,
+    shortTag: (s) => `3x ${[20, 30, 42, 58][s - 1] ?? 20} · +Missing HP`,
+    descriptionByStacks: (s) => {
+      const i = Math.max(0, Math.min(3, s - 1));
+      return `Tier II · CD 3. Strike 3 times for ${[20, 30, 42, 58][i]} + ½ATK each (ignores 10 Armor) + ${[12, 18, 26, 36][i]} bonus dmg per missing 20% HP!`;
+    },
+  },
+
+  // === 6 MINSTREL PATH ACTIVE SKILLS ===
+  minstrel_flourish: {
+    id: 'minstrel_flourish',
+    name: 'Rapier Flourish',
+    path: 'Minstrel',
+    kindLabel: 'Strike',
+    cooldownTurns: 1,
+    shortTag: (s) => `${[18, 28, 40, 54][s - 1] ?? 18} Pierce · +1 Encore`,
+    descriptionByStacks: (s) => {
+      const i = Math.max(0, Math.min(3, s - 1));
+      return `CD 1. Dashing thrust for ${[18, 28, 40, 54][i]} + ATK dmg (ignores 6 Armor) & gain +1 Performance Encore (+ATK & +CRIT).`;
+    },
+  },
+  minstrel_feint_step: {
+    id: 'minstrel_feint_step',
+    name: 'Feint Step',
+    path: 'Minstrel',
+    kindLabel: 'Guard',
+    cooldownTurns: 1,
+    shortTag: (s) => `+${[24, 36, 50, 66][s - 1] ?? 24} Shd · +1 Encore`,
+    descriptionByStacks: (s) => {
+      const i = Math.max(0, Math.min(3, s - 1));
+      return `CD 1. Sidestep for +${[24, 36, 50, 66][i]} Shield, +1 Performance Encore & lash ${[14, 22, 32, 44][i]} piercing dmg.`;
+    },
+  },
+  minstrel_crescendo_slash: {
+    id: 'minstrel_crescendo_slash',
+    name: 'Crescendo Slash',
+    path: 'Minstrel',
+    kindLabel: 'Strike',
+    cooldownTurns: 2,
+    shortTag: (s) => `CRIT ${[24, 36, 50, 68][s - 1] ?? 24} · +Encore`,
+    descriptionByStacks: (s) => {
+      const i = Math.max(0, Math.min(3, s - 1));
+      return `CD 2. Guaranteed CRIT for ${[24, 36, 50, 68][i]} + ATK dmg + ${[12, 18, 26, 36][i]} bonus dmg per Performance Encore stack!`;
+    },
+  },
+  minstrel_ballad_of_blades: {
+    id: 'minstrel_ballad_of_blades',
+    name: 'Ballad of Blades',
+    path: 'Minstrel',
+    kindLabel: 'Strike',
+    cooldownTurns: 2,
+    shortTag: (s) => `2x ${[16, 24, 34, 46][s - 1] ?? 16} · +${[1, 1, 2, 2][s - 1] ?? 1} CRIT`,
+    descriptionByStacks: (s) => {
+      const i = Math.max(0, Math.min(3, s - 1));
+      return `CD 2. Strike TWICE for ${[16, 24, 34, 46][i]} + ½ATK each (ignores 8 Armor) & gain +${[1, 1, 2, 2][i]} Crit Tempo all duel.`;
+    },
+  },
+  minstrel_phantom_waltz: {
+    id: 'minstrel_phantom_waltz',
+    name: 'Phantom Waltz',
+    path: 'Minstrel',
+    kindLabel: 'Guard',
+    cooldownTurns: 2,
+    shortTag: (s) => `+${[32, 48, 66, 88][s - 1] ?? 32} Shd · +2 Encore`,
+    descriptionByStacks: (s) => {
+      const i = Math.max(0, Math.min(3, s - 1));
+      return `CD 2. Waltz gracefully for +${[32, 48, 66, 88][i]} Shield, +2 Performance Encore stacks & restore +${[14, 22, 32, 44][i]} HP.`;
+    },
+  },
+  minstrel_grand_finale: {
+    id: 'minstrel_grand_finale',
+    name: 'Grand Finale',
+    path: 'Minstrel',
+    kindLabel: 'Strike',
+    cooldownTurns: 3,
+    highTier: true,
+    shortTag: (s) => `CRIT 2x ${[28, 42, 58, 78][s - 1] ?? 28} · +Encore`,
+    descriptionByStacks: (s) => {
+      const i = Math.max(0, Math.min(3, s - 1));
+      return `Tier II · CD 3. Guaranteed CRIT striking TWICE for ${[28, 42, 58, 78][i]} + ½ATK each (ignores 12 Armor) + ${[16, 24, 34, 46][i]} true dmg per Encore!`;
+    },
+  },
+
+  // === EXPANDED RANGER PATH ACTIVE SKILLS (Ranged Multi-Strikes & Precision) ===
+  ranger_twin_volley: {
+    id: 'ranger_twin_volley',
+    name: 'Twin Volley',
+    path: 'Ranger',
+    kindLabel: 'Strike',
+    cooldownTurns: 1,
+    shortTag: (s) => `2x ${[14, 21, 30, 41][s - 1] ?? 14} · Pierce 6`,
+    descriptionByStacks: (s) => {
+      const i = Math.max(0, Math.min(3, s - 1));
+      return `CD 1 (Stackable). Loose 2 rapid arrows for ${[14, 21, 30, 41][i]} + ½ATK each (ignores 6 Armor).`;
+    },
+  },
+  ranger_heartpiercer: {
+    id: 'ranger_heartpiercer',
+    name: 'Heartpiercer Shot',
+    path: 'Ranger',
+    kindLabel: 'Strike',
+    cooldownTurns: 2,
+    shortTag: (s) => `${[28, 42, 58, 78][s - 1] ?? 28} · Pierce 16`,
+    descriptionByStacks: (s) => {
+      const i = Math.max(0, Math.min(3, s - 1));
+      return `CD 2. Loose a precision bolt for ${[28, 42, 58, 78][i]} + ATK dmg (ignores 16 Armor), shred -${[2, 3, 4, 5][i]} Armor & gain +1 CRIT all duel.`;
+    },
+  },
+  ranger_deadeye_barrage: {
+    id: 'ranger_deadeye_barrage',
+    name: 'Deadeye Barrage',
+    path: 'Ranger',
+    kindLabel: 'Strike',
+    cooldownTurns: 3,
+    highTier: true,
+    shortTag: (s) => `3x ${[22, 32, 44, 60][s - 1] ?? 22} · Spotter`,
+    descriptionByStacks: (s) => {
+      const i = Math.max(0, Math.min(3, s - 1));
+      return `Tier II · CD 3. Fire 3 armor-piercing arrows for ${[22, 32, 44, 60][i]} + ½ATK each (ignores 12 Armor), shred -${[3, 4, 5, 6][i]} Armor & cue a Companion strike!`;
+    },
+  },
+
+  // === BEASTMASTER PATH ACTIVE SKILLS (Companions, Pack Scaling & High HP) ===
+  beastmaster_fang_command: {
+    id: 'beastmaster_fang_command',
+    name: 'Fang Command',
+    path: 'Beastmaster',
+    kindLabel: 'Command',
+    cooldownTurns: 1,
+    shortTag: (s) => `Pet +${[10, 18, 28, 40][s - 1] ?? 10} · +${[16, 24, 34, 46][s - 1] ?? 16} Shd`,
+    descriptionByStacks: (s) => {
+      const i = Math.max(0, Math.min(3, s - 1));
+      return `CD 1 (Stackable). Gain +${[16, 24, 34, 46][i]} Shield & +${[10, 16, 24, 34][i]} HP while commanding a Companion strike (+${[10, 18, 28, 40][i]} bonus dmg)!`;
+    },
+  },
+  beastmaster_wild_mend: {
+    id: 'beastmaster_wild_mend',
+    name: 'Wild Mend',
+    path: 'Beastmaster',
+    kindLabel: 'Guard',
+    cooldownTurns: 2,
+    shortTag: (s) => `+${[28, 42, 58, 78][s - 1] ?? 28} HP · +Pack Pwr`,
+    descriptionByStacks: (s) => {
+      const i = Math.max(0, Math.min(3, s - 1));
+      return `CD 2. Restore +${[28, 42, 58, 78][i]} HP, raise +${[22, 34, 48, 64][i]} Shield & permanently empower Companions by +${[10, 16, 24, 34][i]} Pack Power!`;
+    },
+  },
+  beastmaster_pack_ambush: {
+    id: 'beastmaster_pack_ambush',
+    name: 'Pack Ambush',
+    path: 'Beastmaster',
+    kindLabel: 'Command',
+    cooldownTurns: 2,
+    shortTag: (s) => `${[18, 28, 40, 54][s - 1] ?? 18} · Pet +${[14, 24, 36, 50][s - 1] ?? 14}`,
+    descriptionByStacks: (s) => {
+      const i = Math.max(0, Math.min(3, s - 1));
+      return `CD 2. Strike for ${[18, 28, 40, 54][i]} + ½ATK dmg, shred -${[2, 3, 4, 5][i]} Armor & unleash a Companion strike (+${[14, 24, 36, 50][i]} bonus dmg)!`;
+    },
+  },
+  beastmaster_behemoth_roar: {
+    id: 'beastmaster_behemoth_roar',
+    name: 'Behemoth Hide',
+    path: 'Beastmaster',
+    kindLabel: 'Guard',
+    cooldownTurns: 2,
+    shortTag: (s) => `+${[38, 56, 78, 104][s - 1] ?? 38} Shd · +${[2, 3, 4, 5][s - 1] ?? 2} ARM`,
+    descriptionByStacks: (s) => {
+      const i = Math.max(0, Math.min(3, s - 1));
+      return `CD 2. Fortify +${[38, 56, 78, 104][i]} Shield, gain +${[2, 3, 4, 5][i]} Armor all duel & cue a Companion strike!`;
+    },
+  },
+
+  // === WITCH'S PATH ACTIVE SKILLS (Hexes, Volatile Brews & Cauldron Detonations) ===
+  witch_hex_bolt: {
+    id: 'witch_hex_bolt',
+    name: 'Hex Bolt',
+    path: 'Witch',
+    kindLabel: 'Spell',
+    cooldownTurns: 1,
+    shortTag: (s) => `${[18, 28, 40, 54][s - 1] ?? 18} True · Hex · +1 Brew`,
+    descriptionByStacks: (s) => {
+      const i = Math.max(0, Math.min(3, s - 1));
+      return `CD 1 (Stackable). Blast ${[18, 28, 40, 54][i]} + ½ATK true hex dmg, deepen Hex (-${[2, 3, 4, 5][i]} ATK / -${[1, 2, 3, 4][i]} ARM) & stir +1 Brew!`;
+    },
+  },
+  witch_bubbling_brew: {
+    id: 'witch_bubbling_brew',
+    name: 'Bubbling Elixir',
+    path: 'Witch',
+    kindLabel: 'Guard',
+    cooldownTurns: 1,
+    shortTag: (s) => `+${[20, 32, 46, 62][s - 1] ?? 20} HP · +2 Brew`,
+    descriptionByStacks: (s) => {
+      const i = Math.max(0, Math.min(3, s - 1));
+      return `CD 1 (Stackable). Sip a coven tonic for +${[20, 32, 46, 62][i]} HP, +${[16, 24, 34, 46][i]} Shield & stir +2 Volatile Brews!`;
+    },
+  },
+  witch_venom_tincture: {
+    id: 'witch_venom_tincture',
+    name: 'Venom Tincture',
+    path: 'Witch',
+    kindLabel: 'Spell',
+    cooldownTurns: 2,
+    shortTag: (s) => `${[24, 36, 50, 68][s - 1] ?? 24} True · Hex · +2 Brew`,
+    descriptionByStacks: (s) => {
+      const i = Math.max(0, Math.min(3, s - 1));
+      return `CD 2. Splash ${[24, 36, 50, 68][i]} + ½ATK true dmg, deepen Hex (-${[3, 5, 7, 9][i]} ATK / -${[2, 3, 5, 7][i]} ARM), +1 Curse & stir +2 Brews!`;
+    },
+  },
+  witch_wither_ward: {
+    id: 'witch_wither_ward',
+    name: 'Coven Ward',
+    path: 'Witch',
+    kindLabel: 'Guard',
+    cooldownTurns: 2,
+    shortTag: (s) => `+${[32, 48, 66, 88][s - 1] ?? 32} Shd · Hex · +2 Brew`,
+    descriptionByStacks: (s) => {
+      const i = Math.max(0, Math.min(3, s - 1));
+      return `CD 2. Raise +${[32, 48, 66, 88][i]} Shield, cripple enemy with Hex (-${[4, 6, 8, 11][i]} ATK / -${[2, 3, 5, 7][i]} ARM) & stir +2 Brews!`;
+    },
+  },
+  witch_boil_over: {
+    id: 'witch_boil_over',
+    name: 'Boil Over',
+    path: 'Witch',
+    kindLabel: 'Spell',
+    cooldownTurns: 2,
+    shortTag: (s) => `${[16, 24, 34, 46][s - 1] ?? 16} True · +${[10, 15, 22, 30][s - 1] ?? 10}×Brew`,
+    descriptionByStacks: (s) => {
+      const i = Math.max(0, Math.min(3, s - 1));
+      return `CD 2. Stir +1 Brew & flash-boil the cauldron (keeps Brews!) for ${[16, 24, 34, 46][i]} + ${[10, 15, 22, 30][i]}×Brew true dmg & +${[14, 22, 32, 44][i]} HP!`;
+    },
+  },
+  witch_grand_cauldron: {
+    id: 'witch_grand_cauldron',
+    name: 'Grand Cauldron',
+    path: 'Witch',
+    kindLabel: 'Spell',
+    cooldownTurns: 3,
+    highTier: true,
+    shortTag: (s) => `Detonate · +${[16, 24, 34, 46][s - 1] ?? 16}×Brew · +HP`,
+    descriptionByStacks: (s) => {
+      const i = Math.max(0, Math.min(3, s - 1));
+      return `Tier II · CD 3. Stir +3 Brews, Hex (-${[5, 7, 10, 13][i]} ATK / -${[4, 6, 8, 10][i]} ARM) & detonate for ${[34, 50, 70, 94][i]} + ${[16, 24, 34, 46][i]}×Brew true dmg + ${[26, 40, 56, 76][i]} HP!`;
+    },
+  },
+
+  // === MEGUMIN STARTER SKILLS & EXPLOSION PATH ACTIVE SKILLS ===
+  megumin_chant_verse: {
+    id: 'megumin_chant_verse',
+    name: 'Chant Verse',
+    path: 'Explosion',
+    kindLabel: 'Guard',
+    cooldownTurns: 1,
+    classExclusive: 'megumin',
+    shortTag: (s) => `+${[26, 38, 52, 68][s - 1] ?? 26} Shd · +${[16, 20, 24, 28][s - 1] ?? 16} ULT`,
+    descriptionByStacks: (s) => {
+      const i = Math.max(0, Math.min(3, s - 1));
+      return `CD 1 (Stackable). Raise +${[26, 38, 52, 68][i]} Shield, channel +${[16, 20, 24, 28][i]} ULT Mana & gain +1 Chant (+12% Ult dmg)!`;
+    },
+  },
+  megumin_staff_bonk: {
+    id: 'megumin_staff_bonk',
+    name: 'Staff Bonk & Duck',
+    path: 'Explosion',
+    kindLabel: 'Strike',
+    cooldownTurns: 1,
+    classExclusive: 'megumin',
+    shortTag: (s) => `${[12, 18, 26, 36][s - 1] ?? 12} dmg · +${[14, 18, 22, 26][s - 1] ?? 14} ULT · Pet`,
+    descriptionByStacks: (s) => {
+      const i = Math.max(0, Math.min(3, s - 1));
+      return `CD 1. Comedic bonk for ${[12, 18, 26, 36][i]} dmg, hide behind +${[18, 26, 36, 48][i]} Shield, +${[14, 18, 22, 26][i]} ULT & cue Familiar!`;
+    },
+  },
+  megumin_familiar_shield: {
+    id: 'megumin_familiar_shield',
+    name: 'Chomusuke Barrier',
+    path: 'Explosion',
+    kindLabel: 'Command',
+    cooldownTurns: 2,
+    classExclusive: 'megumin',
+    shortTag: (s) => `+${[34, 50, 68, 90][s - 1] ?? 34} Shd · +${[18, 22, 26, 30][s - 1] ?? 18} ULT · Pet`,
+    descriptionByStacks: (s) => {
+      const i = Math.max(0, Math.min(3, s - 1));
+      return `CD 2. Raise +${[34, 50, 68, 90][i]} Shield, heal +${[16, 24, 34, 46][i]} HP, gain +${[18, 22, 26, 30][i]} ULT & cue Familiar strike!`;
+    },
+  },
+  explosion_mana_chant: {
+    id: 'explosion_mana_chant',
+    name: 'Crimson Incantation',
+    path: 'Explosion',
+    kindLabel: 'Guard',
+    cooldownTurns: 1,
+    shortTag: (s) => `+${[24, 36, 50, 66][s - 1] ?? 24} Shd · +${[14, 18, 22, 26][s - 1] ?? 14} ULT · +1 Chant`,
+    descriptionByStacks: (s) => {
+      const i = Math.max(0, Math.min(3, s - 1));
+      return `CD 1 (Stackable). Chant behind +${[24, 36, 50, 66][i]} Shield, surge +${[14, 18, 22, 26][i]} ULT Mana & +1 Chant stack!`;
+    },
+  },
+  explosion_bodyguard_call: {
+    id: 'explosion_bodyguard_call',
+    name: 'Bodyguard Whistle',
+    path: 'Explosion',
+    kindLabel: 'Command',
+    cooldownTurns: 1,
+    shortTag: (s) => `+${[20, 30, 42, 56][s - 1] ?? 20} Shd · +${[10, 14, 18, 22][s - 1] ?? 10} ULT · Pet`,
+    descriptionByStacks: (s) => {
+      const i = Math.max(0, Math.min(3, s - 1));
+      return `CD 1 (Stackable). Raise +${[20, 30, 42, 56][i]} Shield, gain +${[10, 14, 18, 22][i]} ULT & command Companion (+${[10, 16, 24, 34][i]} dmg)!`;
+    },
+  },
+  explosion_aether_battery: {
+    id: 'explosion_aether_battery',
+    name: 'Mana Overclock',
+    path: 'Explosion',
+    kindLabel: 'Spell',
+    cooldownTurns: 2,
+    shortTag: (s) => `${[20, 30, 42, 56][s - 1] ?? 20} True · +${[22, 28, 34, 40][s - 1] ?? 22} ULT · +2 Chant`,
+    descriptionByStacks: (s) => {
+      const i = Math.max(0, Math.min(3, s - 1));
+      return `CD 2. Spark ${[20, 30, 42, 56][i]} true dmg, surge +${[22, 28, 34, 40][i]} ULT Mana & build +2 Chant stacks!`;
+    },
+  },
+  explosion_bunker_ward: {
+    id: 'explosion_bunker_ward',
+    name: 'Blast Shelter',
+    path: 'Explosion',
+    kindLabel: 'Guard',
+    cooldownTurns: 2,
+    shortTag: (s) => `+${[42, 62, 86, 114][s - 1] ?? 42} Shd · +${[18, 28, 40, 54][s - 1] ?? 18} HP · +ULT`,
+    descriptionByStacks: (s) => {
+      const i = Math.max(0, Math.min(3, s - 1));
+      return `CD 2. Fortify +${[42, 62, 86, 114][i]} Shield, restore +${[18, 28, 40, 54][i]} HP & charge +${[14, 18, 22, 26][i]} ULT Mana!`;
+    },
+  },
+  explosion_familiar_rally: {
+    id: 'explosion_familiar_rally',
+    name: 'Familiar Escort',
+    path: 'Explosion',
+    kindLabel: 'Command',
+    cooldownTurns: 2,
+    shortTag: (s) => `+${[24, 36, 50, 66][s - 1] ?? 24} Shd · +${[14, 18, 22, 26][s - 1] ?? 14} ULT · Pet`,
+    descriptionByStacks: (s) => {
+      const i = Math.max(0, Math.min(3, s - 1));
+      return `CD 2. Heal +${[18, 28, 40, 54][i]} HP, raise +${[24, 36, 50, 66][i]} Shield, +${[14, 18, 22, 26][i]} ULT & cue Companion (+${[14, 22, 32, 44][i]} dmg)!`;
+    },
+  },
+  explosion_apocalypse_rite: {
+    id: 'explosion_apocalypse_rite',
+    name: 'Apocalypse Rite',
+    path: 'Explosion',
+    kindLabel: 'Spell',
+    cooldownTurns: 3,
+    highTier: true,
+    shortTag: (s) => `+${[36, 44, 52, 60][s - 1] ?? 36} ULT · +4 Chant · +Shd`,
+    descriptionByStacks: (s) => {
+      const i = Math.max(0, Math.min(3, s - 1));
+      return `Tier II · CD 3. Channel +${[36, 44, 52, 60][i]} ULT Mana, +4 Chant stacks (+48% Ult dmg!), +${[45, 66, 90, 120][i]} Shield & cue Companion!`;
+    },
+  },
 };
 
 export const ALL_TURN_CARD_IDS: TurnCardId[] = (
@@ -1453,18 +2193,28 @@ export const ALL_TURN_CARD_IDS: TurnCardId[] = (
 
 export const PATH_HIGH_TIER_CARD: Record<BuildPathId, TurnCardId> = {
   Warrior: 'juggernaut_titan_aegis',
+  Bloodbath: 'bloodbath_berserker_cataclysm',
   Thief: 'executioner_death_mark',
-  Ranger: 'beastmaster_primal_stampede',
+  Minstrel: 'minstrel_grand_finale',
+  Ranger: 'ranger_deadeye_barrage',
+  Beastmaster: 'beastmaster_primal_stampede',
   Wizard: 'artificer_omega_prism',
+  Explosion: 'explosion_apocalypse_rite',
   Necromancer: 'occultist_abyssal_ritual',
+  Witch: 'witch_grand_cauldron',
 };
 
 export const PATH_GRANDMASTER_BONUS: Record<BuildPathId, { bonus: GearBonus; label: string }> = {
   Warrior: { bonus: { maxHp: 45, def: 4 }, label: '+45 HP · +4 ARM' },
+  Bloodbath: { bonus: { maxHp: 70, atk: 7 }, label: '+70 HP · +7 ATK' },
   Thief: { bonus: { atk: 8, crit: 2 }, label: '+8 ATK · +2 CRIT' },
-  Ranger: { bonus: { maxHp: 35, atk: 6 }, label: '+35 HP · +6 ATK' },
+  Minstrel: { bonus: { atk: 6, crit: 3 }, label: '+6 ATK · +3 CRIT' },
+  Ranger: { bonus: { atk: 8, crit: 2 }, label: '+8 ATK · +2 CRIT' },
+  Beastmaster: { bonus: { maxHp: 75, def: 2 }, label: '+75 HP · +2 ARM' },
   Wizard: { bonus: { maxHp: 30, atk: 6, ultRegen: 4 }, label: '+30 HP · +6 ATK · +4 ULT/t' },
+  Explosion: { bonus: { maxHp: 35, ultRegen: 8 }, label: '+35 HP · +8 ULT/t' },
   Necromancer: { bonus: { atk: 7, lifesteal: 4 }, label: '+7 ATK · +4 Drain' },
+  Witch: { bonus: { maxHp: 50, atk: 6 }, label: '+50 HP · +6 ATK' },
 };
 
 export function getPathTurnCards(path: BuildPathId, includeHighTier = false): TurnCardId[] {
@@ -1493,8 +2243,17 @@ export function getAllowedSkillCards(
   const allowed = new Set<TurnCardId>();
   for (const path of unlockedPaths) {
     const rank = pathRanks[path] ?? 1;
-    // Warrior & Thief expose all 12 Active skills immediately; other paths unlock high-tier at rank 2+
-    const includeHigh = path === 'Warrior' || path === 'Thief' || rank >= 2;
+    // Fully expanded paths expose their complete pools cleanly; high-tier unlocks at rank 2+ for others
+    const includeHigh =
+      path === 'Warrior' ||
+      path === 'Thief' ||
+      path === 'Bloodbath' ||
+      path === 'Minstrel' ||
+      path === 'Ranger' ||
+      path === 'Beastmaster' ||
+      path === 'Witch' ||
+      path === 'Explosion' ||
+      rank >= 2;
     for (const id of getPathTurnCards(path, includeHigh)) {
       allowed.add(id);
     }
@@ -1517,10 +2276,15 @@ export function getPathPassives(path: BuildPathId): SkillId[] {
 export function getPathPrimarySkillIds(path: BuildPathId): [SkillId, SkillId] {
   const map: Record<BuildPathId, [SkillId, SkillId]> = {
     Warrior: ['warrior_passive', 'warrior_active'],
+    Bloodbath: ['bloodbath_passive', 'bloodbath_active'],
     Thief: ['thief_passive', 'thief_active'],
+    Minstrel: ['minstrel_passive', 'minstrel_active'],
     Ranger: ['ranger_passive', 'ranger_active'],
+    Beastmaster: ['beastmaster_passive', 'beastmaster_active'],
     Wizard: ['wizard_passive', 'wizard_active'],
+    Explosion: ['explosion_passive', 'explosion_active'],
     Necromancer: ['necromancer_passive', 'necromancer_active'],
+    Witch: ['witch_passive', 'witch_active'],
   };
   return map[path];
 }
@@ -1811,28 +2575,102 @@ export const SKILL_CATALOG: Record<SkillId, SkillDefinition> = {
   },
   ranger_passive: {
     id: 'ranger_passive',
-    name: 'Pack Hunt',
+    name: 'Deadeye Focus',
     tree: 'Ranger',
     kind: 'passive',
     maxRank: 3,
-    statBonus: { maxHp: 30, atk: 4 },
-    statSummary: '+30 HP · +4 ATK',
+    statBonus: { atk: 4, crit: 2 },
+    statSummary: '+4 ATK · +2 CRIT',
     descriptionByRank: (r) =>
-      `Ranger Passive: Companion acts EVERY Turn with +${15 + (r - 1) * 14} flat power. Summons a Spirit Wolf if solo.`,
+      `Ranger Passive: Attacks ignore ${[6, 10, 16][r - 1] ?? 6} Armor & every 3rd Attack fires a Precision Arrow (+${[10, 18, 28][r - 1] ?? 10} dmg). Summons a Spotter Wolf if solo.`,
     preferredClasses: ['warden'],
   },
   ranger_active: {
     id: 'ranger_active',
-    name: 'Primal Command',
+    name: 'Arrow Storm',
     tree: 'Ranger',
     kind: 'active',
     cooldownCount: 3,
     cooldownUnit: 'turns',
     maxRank: 3,
-    statBonus: { maxHp: 25, atk: 4 },
-    statSummary: '+25 HP · +4 ATK',
+    statBonus: { atk: 6, crit: 1 },
+    statSummary: '+6 ATK · +1 CRIT',
     descriptionByRank: (r) =>
-      `Every 3 Turns: Commands your Companion to immediately act TWICE with +${12 + (r - 1) * 10} flat bonus power each!`,
+      `Every 3 Turns: Loose 2 piercing arrows for ${[22, 34, 50][r - 1] ?? 22} + ½ATK each (ignores 10 Armor) & cue a Companion strike!`,
+    preferredClasses: ['warden'],
+  },
+  ranger_quiver_tempo: {
+    id: 'ranger_quiver_tempo',
+    name: 'Quiver Tempo',
+    tree: 'Ranger',
+    kind: 'passive',
+    maxRank: 3,
+    statBonus: { atk: 5, crit: 2 },
+    statSummary: '+5 ATK · +2 CRIT',
+    descriptionByRank: (r) =>
+      `Ranger Passive: Every ${r >= 3 ? '2nd' : r === 2 ? '3rd' : '4th'} Attack looses an extra Rapid Arrow (+${[8, 16, 26][r - 1] ?? 8} dmg, ignores 10 Armor) & shreds -1 Armor.`,
+    preferredClasses: ['warden', 'shadowblade'],
+  },
+  ranger_eagle_eye: {
+    id: 'ranger_eagle_eye',
+    name: 'Eagle Eye',
+    tree: 'Ranger',
+    kind: 'passive',
+    maxRank: 3,
+    statBonus: { maxHp: 30, atk: 4, crit: 2 },
+    statSummary: '+30 HP · +4 ATK · +2 CRIT',
+    descriptionByRank: (r) =>
+      `Ranger Passive: Critical Hits ignore +${[10, 16, 24][r - 1] ?? 10} extra Armor & restore +${[14, 22, 34][r - 1] ?? 14} HP.`,
+    preferredClasses: ['warden'],
+  },
+  beastmaster_passive: {
+    id: 'beastmaster_passive',
+    name: 'Alpha Pack',
+    tree: 'Beastmaster',
+    kind: 'passive',
+    maxRank: 3,
+    statBonus: { maxHp: 65, def: 2 },
+    statSummary: '+65 HP · +2 ARM',
+    descriptionByRank: (r) =>
+      `Beastmaster Passive: Companions act EVERY Turn with +${[18, 32, 50][r - 1] ?? 18} flat power. Summons a Spirit Wolf if solo.`,
+    preferredClasses: ['warden', 'vanguard'],
+  },
+  beastmaster_active: {
+    id: 'beastmaster_active',
+    name: 'Primal Command',
+    tree: 'Beastmaster',
+    kind: 'active',
+    cooldownCount: 3,
+    cooldownUnit: 'turns',
+    maxRank: 3,
+    statBonus: { maxHp: 50, atk: 4 },
+    statSummary: '+50 HP · +4 ATK',
+    descriptionByRank: (r) =>
+      `Every 3 Turns: Commands your Companion to act TWICE with +${[14, 24, 38][r - 1] ?? 14} bonus power & heals Hero +${[18, 28, 42][r - 1] ?? 18} HP!`,
+    preferredClasses: ['warden'],
+  },
+  beastmaster_thick_hide: {
+    id: 'beastmaster_thick_hide',
+    name: 'Primal Fortitude',
+    tree: 'Beastmaster',
+    kind: 'passive',
+    maxRank: 3,
+    statBonus: { maxHp: 95, def: 3 },
+    statSummary: '+95 HP · +3 ARM',
+    descriptionByRank: (r) =>
+      `Beastmaster Passive: Whenever a Companion acts, Hero gains +${[16, 26, 40][r - 1] ?? 16} Shield & restores +${[12, 20, 30][r - 1] ?? 12} HP.`,
+    preferredClasses: ['warden', 'vanguard'],
+  },
+  beastmaster_feral_bond: {
+    id: 'beastmaster_feral_bond',
+    name: 'Feral Bond',
+    tree: 'Beastmaster',
+    kind: 'passive',
+    maxRank: 3,
+    statBonus: { maxHp: 55, atk: 4 },
+    statSummary: '+55 HP · +4 ATK',
+    descriptionByRank: (r) =>
+      `Beastmaster Passive: Each turn of battle permanently grants Companions +${[8, 14, 22][r - 1] ?? 8} scaling Pack Power!`,
     preferredClasses: ['warden'],
   },
   wizard_passive: {
@@ -2019,8 +2857,12 @@ export const SKILL_CATALOG: Record<SkillId, SkillDefinition> = {
     maxRank: 3,
     statBonus: { atk: 4, crit: 2 },
     statSummary: '+4 ATK · +2 CRIT',
-    descriptionByRank: (r) =>
-      `Assassin Passive: Every 3rd Attack deals +${[24, 40, 60][r - 1] ?? 24} bonus piercing damage (ignores 10 Armor).`,
+    descriptionByRank: (r) => {
+      const every = r >= 3 ? '2nd' : r === 2 ? '3rd' : '4th';
+      const bonus = [8, 16, 24][r - 1] ?? 8;
+      const pen = [6, 8, 10][r - 1] ?? 6;
+      return `Assassin Passive: Every ${every} Attack, immediately strike again with a bonus Attack (+${bonus} dmg, ignores ${pen} Armor).`;
+    },
     preferredClasses: ['shadowblade'],
   },
   thief_shadow_evasion: {
@@ -2131,6 +2973,214 @@ export const SKILL_CATALOG: Record<SkillId, SkillDefinition> = {
       `Assassin Passive: Every 2 hits taken, counter-slash the attacker for ${[20, 34, 50][r - 1] ?? 20} + ½ATK piercing dmg (ignores 8 Armor).`,
     preferredClasses: ['shadowblade'],
   },
+
+  // === 4 BLOODBATH PATH PASSIVES ===
+  bloodbath_passive: {
+    id: 'bloodbath_passive',
+    name: 'Crimson Frenzy',
+    tree: 'Bloodbath',
+    kind: 'passive',
+    maxRank: 3,
+    statBonus: { maxHp: 55, atk: 4 },
+    statSummary: '+55 HP · +4 ATK',
+    descriptionByRank: (r) =>
+      `Bloodbath Passive: Below 60% HP gain +${[16, 28, 42][r - 1] ?? 16} Enrage ATK, and every 3rd Attack triggers a bonus Frenzy Strike!`,
+    preferredClasses: ['vanguard', 'shadowblade'],
+  },
+  bloodbath_active: {
+    id: 'bloodbath_active',
+    name: 'Blood Frenzy',
+    tree: 'Bloodbath',
+    kind: 'active',
+    cooldownCount: 3,
+    cooldownUnit: 'attacks',
+    maxRank: 3,
+    statBonus: { maxHp: 40, atk: 5 },
+    statSummary: '+40 HP · +5 ATK',
+    descriptionByRank: (r) =>
+      `Every 3 Attacks: Cleave for ${[26, 42, 62][r - 1] ?? 26} + ATK dmg (+24 while below 60% HP) & restore +${[18, 28, 40][r - 1] ?? 18} HP.`,
+    preferredClasses: ['vanguard'],
+  },
+  bloodbath_vital_surge: {
+    id: 'bloodbath_vital_surge',
+    name: 'Vital Titan',
+    tree: 'Bloodbath',
+    kind: 'passive',
+    maxRank: 3,
+    statBonus: { maxHp: 85, def: 2 },
+    statSummary: '+85 HP · +2 ARM',
+    descriptionByRank: (r) =>
+      `Bloodbath Passive: Once per duel below 50% HP, surge for +${[45, 75, 115][r - 1] ?? 45} HP, +${[10, 16, 24][r - 1] ?? 10} ATK all duel & an instant Fury Strike!`,
+    preferredClasses: ['vanguard'],
+  },
+  bloodbath_relentless_fury: {
+    id: 'bloodbath_relentless_fury',
+    name: 'Relentless Fury',
+    tree: 'Bloodbath',
+    kind: 'passive',
+    maxRank: 3,
+    statBonus: { maxHp: 35, atk: 6 },
+    statSummary: '+35 HP · +6 ATK',
+    descriptionByRank: (r) =>
+      `Bloodbath Passive: Every ${r >= 3 ? '2nd' : '3rd'} Attack launches a bonus Bloodstrike (+${[10, 18, 28][r - 1] ?? 10} dmg, ignores 6 Armor) & heals +${[10, 16, 24][r - 1] ?? 10} HP.`,
+    preferredClasses: ['vanguard', 'shadowblade'],
+  },
+
+  // === 4 MINSTREL PATH PASSIVES ===
+  minstrel_passive: {
+    id: 'minstrel_passive',
+    name: 'Ballad of Evasion',
+    tree: 'Minstrel',
+    kind: 'passive',
+    maxRank: 3,
+    statBonus: { atk: 5, crit: 2 },
+    statSummary: '+5 ATK · +2 CRIT',
+    descriptionByRank: (r) =>
+      `Minstrel Passive: Every ${r >= 3 ? '2nd' : '3rd'} hit taken, Dodge cleanly, gain +1 Encore, & Riposte for ${[20, 34, 52][r - 1] ?? 20} piercing dmg!`,
+    preferredClasses: ['shadowblade', 'warden'],
+  },
+  minstrel_active: {
+    id: 'minstrel_active',
+    name: 'Encore Refrain',
+    tree: 'Minstrel',
+    kind: 'active',
+    cooldownCount: 3,
+    cooldownUnit: 'turns',
+    maxRank: 3,
+    statBonus: { atk: 6, crit: 2 },
+    statSummary: '+6 ATK · +2 CRIT',
+    descriptionByRank: (r) =>
+      `Every 3 Turns: Gain +${[25, 40, 58][r - 1] ?? 25} Shield, +1 Encore, & strike for ${[24, 38, 56][r - 1] ?? 24} + 10×Encore piercing dmg!`,
+    preferredClasses: ['shadowblade'],
+  },
+  minstrel_nimble_footwork: {
+    id: 'minstrel_nimble_footwork',
+    name: 'Nimble Footwork',
+    tree: 'Minstrel',
+    kind: 'passive',
+    maxRank: 3,
+    statBonus: { maxHp: 25, crit: 2 },
+    statSummary: '+25 HP · +2 CRIT',
+    descriptionByRank: (r) =>
+      `Minstrel Passive: Every Dodge restores +${[18, 30, 44][r - 1] ?? 18} HP and grants +${[14, 24, 36][r - 1] ?? 14} Shield.`,
+    preferredClasses: ['shadowblade', 'warden'],
+  },
+  minstrel_virtuoso_tempo: {
+    id: 'minstrel_virtuoso_tempo',
+    name: 'Virtuoso Tempo',
+    tree: 'Minstrel',
+    kind: 'passive',
+    maxRank: 3,
+    statBonus: { atk: 6, crit: 2 },
+    statSummary: '+6 ATK · +2 CRIT',
+    descriptionByRank: (r) =>
+      `Minstrel Passive: Every Critical Hit grants +1 Performance Encore (max 8) and deals +${[14, 24, 36][r - 1] ?? 14} true chord dmg!`,
+    preferredClasses: ['shadowblade', 'warden'],
+  },
+
+  // === 4 WITCH'S PATH PASSIVES ===
+  witch_passive: {
+    id: 'witch_passive',
+    name: 'Cauldron Mastery',
+    tree: 'Witch',
+    kind: 'passive',
+    maxRank: 3,
+    statBonus: { maxHp: 35, atk: 4 },
+    statSummary: '+35 HP · +4 ATK',
+    descriptionByRank: (r) =>
+      `Witch Passive: Attacks Hex foe (-${[4, 7, 10][r - 1] ?? 4} ATK / -${[2, 4, 6][r - 1] ?? 2} ARM) & stir +1 Brew; every 3 turns Cauldron detonates (${[12, 18, 26][r - 1] ?? 12} true/Brew + ${[16, 26, 38][r - 1] ?? 16} HP)!`,
+    preferredClasses: ['necromancer', 'pyromancer'],
+  },
+  witch_active: {
+    id: 'witch_active',
+    name: 'Hexfire Brew',
+    tree: 'Witch',
+    kind: 'active',
+    cooldownCount: 3,
+    cooldownUnit: 'turns',
+    maxRank: 3,
+    statBonus: { maxHp: 30, atk: 5 },
+    statSummary: '+30 HP · +5 ATK',
+    descriptionByRank: (r) =>
+      `Every 3 Turns: Splash a hex flask for ${[22, 36, 54][r - 1] ?? 22} + 8×Brew true dmg, deepen Hex (-3 ATK/-2 ARM), stir +2 Brews & heal +${[18, 28, 42][r - 1] ?? 18} HP!`,
+    preferredClasses: ['necromancer', 'pyromancer'],
+  },
+  witch_coven_elixir: {
+    id: 'witch_coven_elixir',
+    name: 'Coven Elixir',
+    tree: 'Witch',
+    kind: 'passive',
+    maxRank: 3,
+    statBonus: { maxHp: 45, def: 2 },
+    statSummary: '+45 HP · +2 ARM',
+    descriptionByRank: (r) =>
+      `Witch Passive: Every Cauldron Detonation (or Boil Over / Grand Cauldron) restores +${[18, 30, 46][r - 1] ?? 18} HP & raises +${[16, 26, 40][r - 1] ?? 16} Shield!`,
+    preferredClasses: ['necromancer', 'pyromancer'],
+  },
+  witch_malefic_hex: {
+    id: 'witch_malefic_hex',
+    name: 'Malefic Hex',
+    tree: 'Witch',
+    kind: 'passive',
+    maxRank: 3,
+    statBonus: { maxHp: 25, atk: 6 },
+    statSummary: '+25 HP · +6 ATK',
+    descriptionByRank: (r) =>
+      `Witch Passive: Hexes deepen by an extra -${[3, 5, 8][r - 1] ?? 3} ATK / -${[2, 4, 6][r - 1] ?? 2} ARM, and Hexed foes striking you take ${[12, 20, 32][r - 1] ?? 12} true backlash & stir +1 Brew!`,
+    preferredClasses: ['necromancer'],
+  },
+
+  // === 4 EXPLOSION PATH PASSIVES ===
+  explosion_passive: {
+    id: 'explosion_passive',
+    name: 'Art of Explosion',
+    tree: 'Explosion',
+    kind: 'passive',
+    maxRank: 3,
+    statBonus: { maxHp: 30, ultRegen: 4 },
+    statSummary: '+30 HP · +4 ULT/t',
+    descriptionByRank: (r) =>
+      `Explosion Passive: Boost Ultimate Power by +${[25, 45, 70][r - 1] ?? 25}%, gain +1 Chant/turn, & Companions grant +${[14, 22, 32][r - 1] ?? 14} Chant Shield!`,
+    preferredClasses: ['megumin', 'pyromancer'],
+  },
+  explosion_active: {
+    id: 'explosion_active',
+    name: 'Chant Crescendo',
+    tree: 'Explosion',
+    kind: 'active',
+    cooldownCount: 3,
+    cooldownUnit: 'turns',
+    maxRank: 3,
+    statBonus: { maxHp: 25, ultRegen: 4 },
+    statSummary: '+25 HP · +4 ULT/t',
+    descriptionByRank: (r) =>
+      `Every 3 Turns: Surge +${[20, 28, 36][r - 1] ?? 20} ULT Mana, raise +${[28, 44, 64][r - 1] ?? 28} Shield, +2 Chant stacks & cue a Companion strike!`,
+    preferredClasses: ['megumin', 'pyromancer'],
+  },
+  explosion_crimson_bunker: {
+    id: 'explosion_crimson_bunker',
+    name: 'Survival Instinct',
+    tree: 'Explosion',
+    kind: 'passive',
+    maxRank: 3,
+    statBonus: { maxHp: 55, def: 2 },
+    statSummary: '+55 HP · +2 ARM',
+    descriptionByRank: (r) =>
+      `Explosion Passive: Start battle with +${[40, 65, 95][r - 1] ?? 40} Shield, and once below 50% HP surge +${[40, 65, 95][r - 1] ?? 40} Shield & +${[20, 30, 40][r - 1] ?? 20} ULT!`,
+    preferredClasses: ['megumin'],
+  },
+  explosion_familiar_pact: {
+    id: 'explosion_familiar_pact',
+    name: 'Chomusuke Pact',
+    tree: 'Explosion',
+    kind: 'passive',
+    maxRank: 3,
+    statBonus: { maxHp: 35, ultRegen: 3 },
+    statSummary: '+35 HP · +3 ULT/t',
+    descriptionByRank: (r) =>
+      `Explosion Passive: Whenever your Companion acts, gain +${[8, 13, 18][r - 1] ?? 8} ULT Mana, +${[14, 22, 32][r - 1] ?? 14} Shield & +1 Chant stack!`,
+    preferredClasses: ['megumin', 'warden'],
+  },
 };
 
 export const ALL_SKILL_IDS = Object.keys(SKILL_CATALOG) as SkillId[];
@@ -2143,19 +3193,40 @@ export const TREE_SYNERGIES: Record<BuildPathId, SynergyDefinition> = {
     trees: ['Warrior'],
     description: '2 Warrior Skills: +16 flat bonus Thorns dmg, Vengeance caps at 12 stacks, & Aegis Bulwark heals +25 HP.',
   },
+  Bloodbath: {
+    id: 'syn_bloodbath',
+    name: 'Undying Berserker',
+    kind: 'tree_synergy',
+    trees: ['Bloodbath'],
+    description: '2 Bloodbath Skills: Enrage activates at 70% HP, grants +18 extra ATK, and Frenzy strikes heal +14 HP.',
+  },
   Thief: {
     id: 'syn_thief',
     name: 'Phantom Executioner',
     kind: 'tree_synergy',
     trees: ['Thief'],
-    description: '2 Thief Skills: +2 Crit Tempo, Shock triggers EVERY attack from #4, & Crits slice for +22 true follow-up dmg.',
+    description: '2 Assassin Skills: +2 Crit Tempo, Shock triggers EVERY attack from #4, & Crits slice for +22 true follow-up dmg.',
+  },
+  Minstrel: {
+    id: 'syn_minstrel',
+    name: 'Encore Virtuoso',
+    kind: 'tree_synergy',
+    trees: ['Minstrel'],
+    description: '2 Minstrel Skills: Every Dodge grants +2 Performance stacks, +14 Shield, & +20 Crit damage on your next hit.',
   },
   Ranger: {
     id: 'syn_ranger',
-    name: 'Pack Sovereign',
+    name: 'Deadeye Fusillade',
     kind: 'tree_synergy',
     trees: ['Ranger'],
-    description: '2 Ranger Skills: Companion gains +15 flat power, ignores 10 Armor, and heals Hero for +15 HP per action.',
+    description: '2 Ranger Skills: Attacks pierce +10 Armor, Companion gains +15 power, & every 2nd attack fires a Precision Arrow.',
+  },
+  Beastmaster: {
+    id: 'syn_beastmaster',
+    name: 'Pack Sovereign',
+    kind: 'tree_synergy',
+    trees: ['Beastmaster'],
+    description: '2 Beastmaster Skills: Companions gain +24 flat power, ignore 12 Armor, & heal the Hero for +20 HP per action.',
   },
   Wizard: {
     id: 'syn_wizard',
@@ -2164,12 +3235,26 @@ export const TREE_SYNERGIES: Record<BuildPathId, SynergyDefinition> = {
     trees: ['Wizard'],
     description: '2 Wizard Skills: +10 extra flat ATK per Equipped Relic & Arcane Overcharge fires TWICE!',
   },
+  Explosion: {
+    id: 'syn_explosion',
+    name: 'Crimson Cataclysm',
+    kind: 'tree_synergy',
+    trees: ['Explosion'],
+    description: '2 Explosion Skills: +6 ULT/turn, +40% Ultimate power, & Companion actions grant +20 protective Chant Shield.',
+  },
   Necromancer: {
     id: 'syn_necromancer',
     name: 'Abyssal Eclipse',
     kind: 'tree_synergy',
     trees: ['Necromancer'],
     description: '2 Necromancer Skills: Curse caps at 7 stacks, every Curse tick heals Hero +12 HP, & Void Harvest adds +25 true dmg.',
+  },
+  Witch: {
+    id: 'syn_witch',
+    name: 'Grand Coven Cauldron',
+    kind: 'tree_synergy',
+    trees: ['Witch'],
+    description: '2 Witch Skills: Hex cuts an extra -5 enemy ATK & Armor, and Cauldron Detonations deal +10 true dmg per Brew.',
   },
 };
 
@@ -2244,16 +3329,66 @@ export const CROSS_COMBOS: SynergyDefinition[] = [
     trees: ['Wizard', 'Necromancer'],
     description: 'Wizard + Necromancer: Arcane Overcharge adds +18 true void dmg (+8 per Curse stack) & heals +20 HP.',
   },
+  {
+    id: 'combo_crimson_bulwark',
+    name: 'Bloodbound Juggernaut',
+    kind: 'cross_combo',
+    trees: ['Warrior', 'Bloodbath'],
+    description: 'Warrior + Bloodbath: Thorns reflects restore +12 HP and Enrage grants +6 extra Armor!',
+  },
+  {
+    id: 'combo_masquerade_blade',
+    name: 'Masquerade Blade',
+    kind: 'cross_combo',
+    trees: ['Thief', 'Minstrel'],
+    description: 'Assassin + Minstrel: Every Crit grants +1 Encore & every Dodge fires a +22 true Shadow Chord!',
+  },
+  {
+    id: 'combo_wild_barrage',
+    name: 'Wildland Barrage',
+    kind: 'cross_combo',
+    trees: ['Ranger', 'Beastmaster'],
+    description: 'Ranger + Beastmaster: Every 3rd Attack cues a free Companion strike, and Companion attacks shred -2 enemy Armor!',
+  },
+  {
+    id: 'combo_savage_pack',
+    name: 'Bloodfang Pack',
+    kind: 'cross_combo',
+    trees: ['Bloodbath', 'Beastmaster'],
+    description: 'Bloodbath + Beastmaster: While Hero is below 60% HP, Companions deal +28 bonus dmg & heal Hero +16 HP per action!',
+  },
+  {
+    id: 'combo_hexbound_lich',
+    name: 'Hexbound Lich',
+    kind: 'cross_combo',
+    trees: ['Necromancer', 'Witch'],
+    description: 'Necromancer + Witch: Cauldron Detonations inflict +2 Blight Curse, and every Curse tick stirs +1 Brew & heals +10 HP!',
+  },
+  {
+    id: 'combo_coven_alchemist',
+    name: 'Coven Arcana',
+    kind: 'cross_combo',
+    trees: ['Wizard', 'Witch'],
+    description: 'Wizard + Witch: Cauldron Detonations grant +14 ULT & blast +10 bonus true dmg per Equipped Relic!',
+  },
+  {
+    id: 'combo_cataclysm_savant',
+    name: 'Cataclysm Savant',
+    kind: 'cross_combo',
+    trees: ['Wizard', 'Explosion'],
+    description: 'Wizard + Explosion: Each Equipped Relic boosts Ultimate damage by +18 true dmg & grants +2 ULT/turn!',
+  },
+  {
+    id: 'combo_explosive_escort',
+    name: 'Explosive Escort',
+    kind: 'cross_combo',
+    trees: ['Beastmaster', 'Explosion'],
+    description: 'Beastmaster + Explosion: Companions gain +24 Pack Power while you chant, and every Companion action grants +10 ULT & +20 Shield!',
+  },
 ];
 
 export function getTreeAffinityCounts(skills: PlayerSkill[]): Record<BuildPathId, number> {
-  const counts: Record<BuildPathId, number> = {
-    Warrior: 0,
-    Thief: 0,
-    Ranger: 0,
-    Wizard: 0,
-    Necromancer: 0,
-  };
+  const counts = createEmptyPathCardCounts();
   for (const s of skills) {
     const def = SKILL_CATALOG[s.id];
     if (def) counts[def.tree] += 1;
@@ -2286,13 +3421,7 @@ export function computeBuildProfile(
   unlockedPaths?: BuildPathId[],
   turnSlots?: (TurnSlotEntry | null)[]
 ): PlayerBuildProfile {
-  const pathPoints: Record<BuildPathId, number> = {
-    Warrior: 0,
-    Thief: 0,
-    Ranger: 0,
-    Wizard: 0,
-    Necromancer: 0,
-  };
+  const pathPoints = createEmptyPathCardCounts();
 
   for (const p of ALL_SKILL_TREES) {
     const c = pathCardCounts?.[p] ?? 0;
@@ -2565,9 +3694,38 @@ export function computeGambleOdds(wager: number, stage: number): GambleOddsBreak
 }
 
 /**
- * Generates curated Gold Shop stock strictly accessible when the player picks a Shop Card.
+ * Increasing gold cost for rerolling shop offers within a single visit:
+ * 10g -> 20g -> 35g -> 55g -> 80g -> +30g per additional roll.
  */
-export function generateShopInventory(stage: number): ActiveShopState {
+export function getShopRerollCost(rerollCount: number): number {
+  const schedule = [10, 20, 35, 55, 80];
+  if (rerollCount < schedule.length) return schedule[Math.max(0, rerollCount)];
+  return 80 + (rerollCount - (schedule.length - 1)) * 30;
+}
+
+/**
+ * Computes +20% Royal Bank interest paid at the start of the next round when skipping the shop.
+ */
+export function computeBankInterest(gold: number): number {
+  if (gold <= 0) return 0;
+  return Math.max(1, Math.round(gold * 0.2));
+}
+
+/**
+ * Generates 3 curated Gold Shop offers (like a 3-card skill draft) with Reroll support.
+ */
+export function generateShopInventory(
+  stage: number,
+  opts?: {
+    rerollCount?: number;
+    excludeTitles?: string[];
+    includeCrownSalve?: boolean;
+  }
+): ActiveShopState {
+  const rerollCount = opts?.rerollCount ?? 0;
+  const excluded = new Set(opts?.excludeTitles ?? []);
+  const includeSalve = opts?.includeCrownSalve ?? true;
+
   const minRarity: GearRarity = stage >= 4 ? 'epic' : stage >= 2 ? 'rare' : 'common';
   const relicA = generateRelicItem(stage, rollRarity(stage, minRarity));
   const otherTriggers = ALL_RELIC_TRIGGER_IDS.filter((id) => id !== relicA.triggerId);
@@ -2591,16 +3749,17 @@ export function generateShopInventory(stage: number): ActiveShopState {
     legendary: 92,
   };
 
-  const items: ShopItemOffer[] = [
-    {
-      id: uid('shop-relA'),
-      kind: 'relic',
-      title: relicA.name,
-      description: `${relicA.triggerTag}: ${relicA.triggerText} (${formatBonusLine(relicA.bonus)})`,
-      cost: Math.round((rarityPriceMult[relicA.rarity] + stage * 6) * 2),
-      purchased: false,
-      relic: relicA,
-    },
+  const relicOfferA: ShopItemOffer = {
+    id: uid('shop-relA'),
+    kind: 'relic',
+    title: relicA.name,
+    description: `${relicA.triggerTag}: ${relicA.triggerText} (${formatBonusLine(relicA.bonus)})`,
+    cost: Math.round((rarityPriceMult[relicA.rarity] + stage * 6) * 2),
+    purchased: false,
+    relic: relicA,
+  };
+
+  const secondaryPool: ShopItemOffer[] = [
     {
       id: uid('shop-relB'),
       kind: 'relic',
@@ -2637,7 +3796,10 @@ export function generateShopInventory(stage: number): ActiveShopState {
       purchased: false,
       materialsGain: matsGain,
     },
-    {
+  ];
+
+  if (includeSalve) {
+    secondaryPool.push({
       id: uid('shop-salve'),
       kind: 'crown_salve',
       title: 'Crown Salve',
@@ -2645,20 +3807,32 @@ export function generateShopInventory(stage: number): ActiveShopState {
       cost: Math.round((34 + stage * 7) * 2),
       purchased: false,
       crownHpGain: 14,
-    },
+    });
+  }
+
+  // Prefer fresh offers not shown on the previous roll
+  const freshSecondary = secondaryPool.filter((o) => !excluded.has(o.title));
+  const shuffledSecondary = [
+    ...freshSecondary.sort(() => Math.random() - 0.5),
+    ...secondaryPool.filter((o) => excluded.has(o.title)).sort(() => Math.random() - 0.5),
   ];
+
+  const items: ShopItemOffer[] = [relicOfferA, shuffledSecondary[0], shuffledSecondary[1]].filter(
+    Boolean
+  );
 
   return {
     stage,
     variant: 'bazaar',
-    title: `Round ${stage} Marketplace Caravan · Pick 1 Item`,
+    title: `Round ${stage} Marketplace Caravan`,
     items,
+    rerollCount,
+    rerollCost: getShopRerollCost(rerollCount),
   };
 }
 
 /**
- * Generates curated Arcane Academy stock (Go Shopping #2):
- * Spend Gold on Path Active Skills, Passive Tomes, Companion Contracts & Grandmaster Training.
+ * Generates 3 curated Arcane Academy offers (like a 3-card skill draft) with Reroll support.
  */
 export function generateAcademyInventory(params: {
   stage: number;
@@ -2666,13 +3840,17 @@ export function generateAcademyInventory(params: {
   unlockedPaths: BuildPathId[];
   ownedTurnCards: Partial<Record<TurnCardId, number>>;
   ownedPassives: Partial<Record<SkillId, number>>;
+  rerollCount?: number;
+  excludeTitles?: string[];
 }): ActiveShopState {
   const { stage, classId, unlockedPaths, ownedTurnCards, ownedPassives } = params;
+  const rerollCount = params.rerollCount ?? 0;
+  const excluded = new Set(params.excludeTitles ?? []);
   const activePaths = new Set<BuildPathId>(
     unlockedPaths.length > 0 ? unlockedPaths : [CLASS_STARTING_PATH[classId]]
   );
 
-  // Pick 2 distinct Active Skill Cards from unlocked Paths (preferring stackable / unmaxed)
+  // Pick Active Skill candidates from unlocked Paths (preferring fresh & unmaxed)
   const activePool = (Object.keys(TURN_CARD_CATALOG) as TurnCardId[]).filter(
     (id) =>
       id !== 'wait_focus' &&
@@ -2680,23 +3858,33 @@ export function generateAcademyInventory(params: {
       activePaths.has(TURN_CARD_CATALOG[id].path) &&
       (ownedTurnCards[id] ?? 0) < MAX_TURN_CARD_STACKS
   );
-  const shuffledActives = [...activePool].sort(() => Math.random() - 0.5);
   const fallbackActives = (Object.keys(TURN_CARD_CATALOG) as TurnCardId[]).filter(
     (id) => id !== 'wait_focus' && id !== 'basic_attack'
   );
-  const actA = shuffledActives[0] ?? fallbackActives[0];
-  const actB = shuffledActives[1] ?? fallbackActives.find((id) => id !== actA) ?? actA;
+  const orderedActives = [...activePool].sort((a, b) => {
+    const aEx = excluded.has(TURN_CARD_CATALOG[a].name) ? 1 : 0;
+    const bEx = excluded.has(TURN_CARD_CATALOG[b].name) ? 1 : 0;
+    if (aEx !== bEx) return aEx - bEx;
+    return Math.random() - 0.5;
+  });
+  const actA = orderedActives[0] ?? fallbackActives[0];
+  const actB = orderedActives[1] ?? fallbackActives.find((id) => id !== actA) ?? actA;
 
-  // Pick 2 distinct Passive Skills from unlocked Paths (unmaxed)
+  // Pick Passive Skill candidates from unlocked Paths
   const passivePool = (Object.keys(SKILL_CATALOG) as SkillId[]).filter(
     (id) =>
       activePaths.has(SKILL_CATALOG[id].tree) &&
       (ownedPassives[id] ?? 0) < SKILL_CATALOG[id].maxRank
   );
-  const shuffledPassives = [...passivePool].sort(() => Math.random() - 0.5);
   const fallbackPassives = Object.keys(SKILL_CATALOG) as SkillId[];
-  const pasA = shuffledPassives[0] ?? fallbackPassives[0];
-  const pasB = shuffledPassives[1] ?? fallbackPassives.find((id) => id !== pasA) ?? pasA;
+  const orderedPassives = [...passivePool].sort((a, b) => {
+    const aEx = excluded.has(SKILL_CATALOG[a].name) ? 1 : 0;
+    const bEx = excluded.has(SKILL_CATALOG[b].name) ? 1 : 0;
+    if (aEx !== bEx) return aEx - bEx;
+    return Math.random() - 0.5;
+  });
+  const pasA = orderedPassives[0] ?? fallbackPassives[0];
+  const pasB = orderedPassives[1] ?? fallbackPassives.find((id) => id !== pasA) ?? pasA;
 
   const compId = ALL_COMPANION_IDS[Math.floor(Math.random() * ALL_COMPANION_IDS.length)];
   const compDef = COMPANION_CATALOG[compId];
@@ -2714,17 +3902,29 @@ export function generateAcademyInventory(params: {
   const pasBDef = SKILL_CATALOG[pasB];
   const pasBRank = Math.min(pasBDef.maxRank, (ownedPassives[pasB] ?? 0) + 1);
 
-  const items: ShopItemOffer[] = [
-    {
-      id: uid('acad-actA'),
-      kind: 'active_card',
-      title: `${actADef.name} (${actAStacks > 1 ? `→ ×${actAStacks}` : 'Active'})`,
-      description: actADef.descriptionByStacks(actAStacks),
-      cost: Math.round((30 + stage * 5 + (actADef.highTier ? 16 : 0)) * 1.6),
-      purchased: false,
-      turnCardId: actA,
-      pathId: actADef.path,
-    },
+  const slot1Active: ShopItemOffer = {
+    id: uid('acad-actA'),
+    kind: 'active_card',
+    title: `${actADef.name} (${actAStacks > 1 ? `→ ×${actAStacks}` : 'Active'})`,
+    description: actADef.descriptionByStacks(actAStacks),
+    cost: Math.round((30 + stage * 5 + (actADef.highTier ? 16 : 0)) * 1.6),
+    purchased: false,
+    turnCardId: actA,
+    pathId: actADef.path,
+  };
+
+  const slot2Passive: ShopItemOffer = {
+    id: uid('acad-pasA'),
+    kind: 'passive_skill',
+    title: `${pasADef.name} (R${pasARank})`,
+    description: `${pasADef.statSummary} · ${pasADef.descriptionByRank(pasARank)}`,
+    cost: Math.round((28 + stage * 5) * 1.6),
+    purchased: false,
+    passiveSkillId: pasA,
+    pathId: pasADef.tree,
+  };
+
+  const slot3Pool: ShopItemOffer[] = [
     {
       id: uid('acad-actB'),
       kind: 'active_card',
@@ -2734,16 +3934,6 @@ export function generateAcademyInventory(params: {
       purchased: false,
       turnCardId: actB,
       pathId: actBDef.path,
-    },
-    {
-      id: uid('acad-pasA'),
-      kind: 'passive_skill',
-      title: `${pasADef.name} (R${pasARank})`,
-      description: `${pasADef.statSummary} · ${pasADef.descriptionByRank(pasARank)}`,
-      cost: Math.round((28 + stage * 5) * 1.6),
-      purchased: false,
-      passiveSkillId: pasA,
-      pathId: pasADef.tree,
     },
     {
       id: uid('acad-pasB'),
@@ -2774,12 +3964,19 @@ export function generateAcademyInventory(params: {
       statBonus: { atk: atkGain, def: defGain, maxHp: hpGain, crit: 2 },
     },
   ];
+  const freshSlot3 = slot3Pool.filter((o) => !excluded.has(o.title));
+  const slot3Pick =
+    (freshSlot3.length > 0 ? freshSlot3 : slot3Pool)[
+      Math.floor(Math.random() * (freshSlot3.length > 0 ? freshSlot3.length : slot3Pool.length))
+    ];
 
   return {
     stage,
     variant: 'academy',
-    title: `Round ${stage} Arcane Academy · Pick 1 Lesson`,
-    items,
+    title: `Round ${stage} Arcane Academy`,
+    items: [slot1Active, slot2Passive, slot3Pick],
+    rerollCount,
+    rerollCost: getShopRerollCost(rerollCount),
   };
 }
 
@@ -2838,14 +4035,29 @@ export const BOT_ROSTER: Array<{
     preferredClass: 'necromancer',
     motto: 'Your armor cannot block a whisper of rot.',
   },
+  {
+    name: 'Komekko',
+    preferredClass: 'megumin',
+    motto: 'Walk the path of explosions with me—one cast is all it takes!',
+  },
+  {
+    name: 'Crimsonia',
+    preferredClass: 'megumin',
+    motto: 'Chomusuke, guard me while I finish this chant!',
+  },
 ];
 
 const PURE_PATH_TITLES: Record<BuildPathId, string> = {
   Warrior: 'The Iron Bastion',
+  Bloodbath: 'The Crimson Berserker',
   Thief: 'The Shadow Executioner',
-  Ranger: 'The Pack Sovereign',
+  Minstrel: 'The Phantom Virtuoso',
+  Ranger: 'The Deadeye Marksman',
+  Beastmaster: 'The Pack Sovereign',
   Wizard: 'The Grand Archmage',
+  Explosion: 'The Crimson Arch-Wizard',
   Necromancer: 'The Blight Sovereign',
+  Witch: 'The Grand Coven Alchemist',
 };
 
 const HYBRID_PATH_TITLES: Record<string, string> = {
@@ -2856,9 +4068,17 @@ const HYBRID_PATH_TITLES: Record<string, string> = {
   'Ranger+Thief': 'The Apex Stalker',
   'Thief+Wizard': 'The Arcane Spellblade',
   'Necromancer+Thief': 'The Soul Reaper',
-  'Ranger+Wizard': 'The Astral Tamer',
-  'Necromancer+Ranger': 'The Plague Shepherd',
+  'Ranger+Wizard': 'The Astral Marksman',
+  'Necromancer+Ranger': 'The Plague Hunter',
   'Necromancer+Wizard': 'The Forbidden Alchemist',
+  'Bloodbath+Warrior': 'The Bloodbound Juggernaut',
+  'Bloodbath+Thief': 'The Crimson Butcher',
+  'Minstrel+Thief': 'The Masquerade Blade',
+  'Beastmaster+Ranger': 'The Wildland Overlord',
+  'Explosion+Wizard': 'The Cataclysm Savant',
+  'Beastmaster+Explosion': 'The Crimson Escort',
+  'Necromancer+Witch': 'The Hexbound Lich',
+  'Witch+Wizard': 'The Coven Arcanist',
 };
 
 const UNCOMMITTED_CLASS_TITLES: Record<HeroClassId, string> = {
@@ -2867,6 +4087,7 @@ const UNCOMMITTED_CLASS_TITLES: Record<HeroClassId, string> = {
   pyromancer: 'Cinder Prodigy',
   warden: 'Wildland Ranger',
   necromancer: 'Graveyard Scholar',
+  megumin: 'Crimson Arch-Wizard',
 };
 
 export function computeBuildTitle(
@@ -2888,21 +4109,41 @@ const PATH_TAUNTS: Record<BuildPathId, string[]> = {
     'Go ahead—hit my shield as fast as you can.',
     'My thorns are sharpened just for you.',
   ],
+  Bloodbath: [
+    'Hit me harder! I only wake up when I bleed.',
+    'The lower my health drops, the louder your armor cracks.',
+  ],
   Thief: [
     'One clean crit and your guard is dust.',
     'Slow steel loses before the first breath.',
   ],
+  Minstrel: [
+    'Mind the tempo—you are swinging at yesterday’s note.',
+    'Every missed strike is just applause for my Encore.',
+  ],
   Ranger: [
-    'Watch my familiar, not just my bow.',
-    'Two against one is still a fair arena duel.',
+    'My spotter tracks you; my volley finishes you.',
+    'Armor plates just give my arrows something to pierce.',
+  ],
+  Beastmaster: [
+    'Watch my pack, not just me—they never tire.',
+    'Two fangs and a roar will bury your strategy.',
   ],
   Wizard: [
     'Every relic on my belt is primed to fire.',
     'Steel bends; arcane fire conquers.',
   ],
+  Explosion: [
+    'Wait right there until my chant hits one hundred... EXPLOSION!',
+    'I only need ONE spell. Try not to blink.',
+  ],
   Necromancer: [
     'Armor will not save you from the blight.',
     'Every turn this drags on belongs to me.',
+  ],
+  Witch: [
+    'Sip this hex, dear—my cauldron is nearly at a rolling boil.',
+    'Your strength is fading, and my brew is just getting started.',
   ],
 };
 
@@ -2938,7 +4179,6 @@ export function scoreGearBonus(bonus: GearBonus): number {
     (bonus.maxHp ?? 0) * 0.45 +
       (bonus.atk ?? 0) * 3.8 +
       (bonus.def ?? 0) * 4.0 +
-      (bonus.spd ?? 0) * 42 +
       (bonus.crit ?? 0) * 1.9 +
       (bonus.lifesteal ?? 0) * 2.1 +
       (bonus.ultRegen ?? 0) * 3.5
@@ -3062,6 +4302,36 @@ export function getRelicTriggerValues(
       const flatHeal = [12, 20, 30, 42][rIdx] + up * 5;
       return { primary: flatHeal, secondary: 0 };
     }
+    case 'berserker_fang': {
+      const furyDmg = [14, 22, 32, 44][rIdx] + up * 6;
+      const furyHeal = [8, 13, 19, 26][rIdx] + up * 4;
+      return { primary: furyDmg, secondary: furyHeal };
+    }
+    case 'gilded_lute': {
+      const chordDmg = [14, 22, 32, 44][rIdx] + up * 6;
+      const chordShd = [12, 18, 26, 36][rIdx] + up * 5;
+      return { primary: chordDmg, secondary: chordShd };
+    }
+    case 'deadeye_longbow': {
+      const arrowDmg = [16, 24, 35, 50][rIdx] + up * 6;
+      const shred = [1, 2, 2, 3][rIdx];
+      return { primary: arrowDmg, secondary: shred };
+    }
+    case 'primal_totem': {
+      const packPower = [14, 22, 34, 48][rIdx] + up * 6;
+      const shield = [14, 22, 32, 44][rIdx] + up * 5;
+      return { primary: packPower, secondary: shield };
+    }
+    case 'coven_cauldron': {
+      const hexBlast = [12, 20, 30, 42][rIdx] + up * 5;
+      const elixirHeal = [10, 16, 24, 34][rIdx] + up * 4;
+      return { primary: hexBlast, secondary: elixirHeal };
+    }
+    case 'crimson_staff': {
+      const ultGain = [10, 14, 18, 24][rIdx] + up * 2;
+      const ultBonusDmg = [28, 44, 64, 90][rIdx] + up * 12;
+      return { primary: ultGain, secondary: ultBonusDmg };
+    }
   }
 }
 
@@ -3098,7 +4368,7 @@ export const RELIC_TRIGGER_CATALOG: Record<RelicTriggerId, RelicTriggerSpec> = {
     category: 'blade',
     affinityPath: 'Thief',
     triggerTag: 'EVERY 3RD ATTACK',
-    baseBonus: { atk: 4, spd: 1 },
+    baseBonus: { atk: 6, crit: 2 },
     upgradeStep: { atk: 4, crit: 1 },
     buildTriggerText: (r, u) => {
       const v = getRelicTriggerValues('twinfang_daggers', r, u);
@@ -3161,10 +4431,10 @@ export const RELIC_TRIGGER_CATALOG: Record<RelicTriggerId, RelicTriggerSpec> = {
     id: 'packleader_aegis',
     name: 'Packleader Aegis',
     category: 'aegis',
-    affinityPath: 'Ranger',
+    affinityPath: 'Beastmaster',
     triggerTag: 'WHEN COMPANION ACTS',
-    baseBonus: { maxHp: 26, def: 2, lifesteal: 3 },
-    upgradeStep: { maxHp: 16, def: 1 },
+    baseBonus: { maxHp: 32, def: 2, lifesteal: 3 },
+    upgradeStep: { maxHp: 20, def: 1 },
     buildTriggerText: (r, u) => {
       const v = getRelicTriggerValues('packleader_aegis', r, u);
       return `Grants Hero +${v.primary} Shield & restores +${v.secondary} HP.`;
@@ -3222,6 +4492,84 @@ export const RELIC_TRIGGER_CATALOG: Record<RelicTriggerId, RelicTriggerSpec> = {
       return `Restores +${v.primary} flat HP whenever Curse ticks (excess becomes Shield).`;
     },
   },
+  berserker_fang: {
+    id: 'berserker_fang',
+    name: "Berserker's Fang",
+    category: 'blade',
+    affinityPath: 'Bloodbath',
+    triggerTag: 'ON ATTACK BELOW 60% HP',
+    baseBonus: { maxHp: 34, atk: 7 },
+    upgradeStep: { maxHp: 22, atk: 4 },
+    buildTriggerText: (r, u) => {
+      const v = getRelicTriggerValues('berserker_fang', r, u);
+      return `While below 60% HP, every attack adds +${v.primary} fury dmg & heals +${v.secondary} HP.`;
+    },
+  },
+  gilded_lute: {
+    id: 'gilded_lute',
+    name: 'Gilded Lute',
+    category: 'charm',
+    affinityPath: 'Minstrel',
+    triggerTag: 'ON CRIT OR DODGE',
+    baseBonus: { atk: 5, crit: 2, maxHp: 16 },
+    upgradeStep: { atk: 3, crit: 1, maxHp: 12 },
+    buildTriggerText: (r, u) => {
+      const v = getRelicTriggerValues('gilded_lute', r, u);
+      return `Plays a golden chord for ${v.primary} true dmg & grants +${v.secondary} Shield.`;
+    },
+  },
+  deadeye_longbow: {
+    id: 'deadeye_longbow',
+    name: 'Deadeye Longbow',
+    category: 'blade',
+    affinityPath: 'Ranger',
+    triggerTag: 'EVERY 2ND ATTACK',
+    baseBonus: { atk: 7, crit: 2 },
+    upgradeStep: { atk: 4, crit: 1 },
+    buildTriggerText: (r, u) => {
+      const v = getRelicTriggerValues('deadeye_longbow', r, u);
+      return `Looses a bonus piercing arrow for ${v.primary} dmg (ignores 12 Armor) & shreds -${v.secondary} Armor.`;
+    },
+  },
+  primal_totem: {
+    id: 'primal_totem',
+    name: 'Primal Totem',
+    category: 'charm',
+    affinityPath: 'Beastmaster',
+    triggerTag: 'WHEN COMPANION ACTS',
+    baseBonus: { maxHp: 38, def: 2, atk: 3 },
+    upgradeStep: { maxHp: 24, def: 1, atk: 2 },
+    buildTriggerText: (r, u) => {
+      const v = getRelicTriggerValues('primal_totem', r, u);
+      return `Empowers Companion with +${v.primary} flat Pack Power & grants Hero +${v.secondary} Shield.`;
+    },
+  },
+  coven_cauldron: {
+    id: 'coven_cauldron',
+    name: 'Coven Cauldron',
+    category: 'charm',
+    affinityPath: 'Witch',
+    triggerTag: 'EVERY 2ND ATTACK',
+    baseBonus: { maxHp: 28, atk: 5, def: 2 },
+    upgradeStep: { maxHp: 18, atk: 3, def: 1 },
+    buildTriggerText: (r, u) => {
+      const v = getRelicTriggerValues('coven_cauldron', r, u);
+      return `Stirs +1 Volatile Brew, blasts ${v.primary} true hex dmg (+4 per Brew), & heals +${v.secondary} HP.`;
+    },
+  },
+  crimson_staff: {
+    id: 'crimson_staff',
+    name: 'Crimson Explosion Staff',
+    category: 'charm',
+    affinityPath: 'Explosion',
+    triggerTag: 'EVERY 2ND ATK / ON ULT',
+    baseBonus: { maxHp: 22, ultRegen: 4, atk: 3 },
+    upgradeStep: { maxHp: 14, ultRegen: 2, atk: 2 },
+    buildTriggerText: (r, u) => {
+      const v = getRelicTriggerValues('crimson_staff', r, u);
+      return `Every 2nd atk grants +${v.primary} ULT & +1 Chant; Ultimates explode for +${v.secondary} true dmg!`;
+    },
+  },
 };
 
 export const ALL_RELIC_TRIGGER_IDS: RelicTriggerId[] = Object.keys(
@@ -3262,6 +4610,7 @@ export function createStarterRelic(classId: HeroClassId): RelicItem {
     pyromancer: 'aether_scepter',
     warden: 'packleader_aegis',
     necromancer: 'blighted_chalice',
+    megumin: 'crimson_staff',
   };
   const relic = generateRelicItem(1, 'common', undefined, starterMap[classId]);
   relic.id = `starter-${classId}-${Math.random().toString(36).slice(2, 6)}`;
@@ -3444,7 +4793,6 @@ export function computeHeroStats(
   let maxHp = def.baseStats.maxHp + def.growthPerLevel.maxHp * lvlDelta;
   let atk = def.baseStats.atk + def.growthPerLevel.atk * lvlDelta;
   let armor = def.baseStats.def + def.growthPerLevel.def * lvlDelta;
-  let spd = def.baseStats.spd + def.growthPerLevel.spd * lvlDelta;
   let crit = def.baseStats.crit;
   let lifesteal = def.baseStats.lifesteal;
   let ultRegen = def.baseStats.ultRegen;
@@ -3461,7 +4809,6 @@ export function computeHeroStats(
     maxHp += (sDef.statBonus.maxHp ?? 0) * mult;
     atk += (sDef.statBonus.atk ?? 0) * mult;
     armor += (sDef.statBonus.def ?? 0) * mult;
-    spd += (sDef.statBonus.spd ?? 0) * mult;
     crit += (sDef.statBonus.crit ?? 0) * mult;
     lifesteal += (sDef.statBonus.lifesteal ?? 0) * mult;
     ultRegen += (sDef.statBonus.ultRegen ?? 0) * mult;
@@ -3472,7 +4819,6 @@ export function computeHeroStats(
     maxHp += item.bonus.maxHp ?? 0;
     atk += item.bonus.atk ?? 0;
     armor += item.bonus.def ?? 0;
-    spd += item.bonus.spd ?? 0;
     crit += item.bonus.crit ?? 0;
     lifesteal += item.bonus.lifesteal ?? 0;
     ultRegen += item.bonus.ultRegen ?? 0;
@@ -3488,23 +4834,35 @@ export function computeHeroStats(
     atk += activeRelics.length * 10;
   }
 
-  // 4 / 8 / 16 / 32 Path Card-Count Passive Scaling
+  // 4 / 8 / 16 / 32 Path Card-Count Passive Scaling (all 10 Specialized Paths)
   const wTier = getPathSynergyTier(pathCardCounts?.Warrior ?? 0);
   if (wTier > 0) {
     maxHp += [0, 30, 65, 120, 210][wTier];
     armor += [0, 2, 4, 7, 12][wTier];
   }
+  const bbTier = getPathSynergyTier(pathCardCounts?.Bloodbath ?? 0);
+  if (bbTier > 0) {
+    maxHp += [0, 55, 120, 210, 340][bbTier];
+    atk += [0, 4, 9, 16, 28][bbTier];
+  }
   const tTier = getPathSynergyTier(pathCardCounts?.Thief ?? 0);
   if (tTier > 0) {
     atk += [0, 6, 12, 22, 38][tTier];
     crit += [0, 1, 2, 3, 5][tTier];
-    if (tTier >= 3) spd += 1;
+  }
+  const mTier = getPathSynergyTier(pathCardCounts?.Minstrel ?? 0);
+  if (mTier > 0) {
+    atk += [0, 5, 10, 18, 30][mTier];
+    crit += [0, 1, 2, 3, 5][mTier];
   }
   const rTier = getPathSynergyTier(pathCardCounts?.Ranger ?? 0);
   if (rTier > 0) {
-    maxHp += [0, 25, 55, 100, 175][rTier];
-    atk += [0, 5, 10, 18, 30][rTier];
-    if (rTier >= 3) lifesteal += rTier >= 4 ? 8 : 4;
+    atk += [0, 7, 14, 24, 38][rTier];
+    crit += [0, 1, 2, 3, 5][rTier];
+  }
+  const bmTier = getPathSynergyTier(pathCardCounts?.Beastmaster ?? 0);
+  if (bmTier > 0) {
+    maxHp += [0, 55, 115, 200, 330][bmTier];
   }
   const zTier = getPathSynergyTier(pathCardCounts?.Wizard ?? 0);
   if (zTier > 0) {
@@ -3513,45 +4871,61 @@ export function computeHeroStats(
     maxHp += relicCount * [0, 15, 30, 50, 80][zTier];
     ultRegen += [0, 2, 4, 6, 8][zTier];
   }
+  const exTier = getPathSynergyTier(pathCardCounts?.Explosion ?? 0);
+  if (exTier > 0) {
+    ultRegen += [0, 4, 8, 12, 18][exTier];
+  }
   const nTier = getPathSynergyTier(pathCardCounts?.Necromancer ?? 0);
   if (nTier > 0) {
     atk += [0, 5, 11, 20, 34][nTier];
     lifesteal += [0, 3, 6, 10, 14][nTier];
+  }
+  const wiTier = getPathSynergyTier(pathCardCounts?.Witch ?? 0);
+  if (wiTier > 0) {
+    maxHp += [0, 35, 75, 130, 220][wiTier];
+    atk += [0, 4, 9, 16, 28][wiTier];
   }
 
   if (bonusStats) {
     maxHp += bonusStats.maxHp ?? 0;
     atk += bonusStats.atk ?? 0;
     armor += bonusStats.def ?? 0;
-    spd += bonusStats.spd ?? 0;
     crit += bonusStats.crit ?? 0;
     lifesteal += bonusStats.lifesteal ?? 0;
     ultRegen += bonusStats.ultRegen ?? 0;
   }
 
-  // Phantom Executioner (2 Thief) & Spellblade Overdrive (Thief + Wizard) Crit Tempo boosts
+  // Phantom Executioner (2 Thief), Spellblade Overdrive (Thief + Wizard), & Explosion Mana Cycling
   if (synergyIds.has('syn_thief')) {
     crit += 2;
   }
   if (synergyIds.has('combo_gilded_execution')) {
     crit += activeRelics.length;
   }
+  if (synergyIds.has('syn_explosion')) {
+    ultRegen += 6;
+  }
+  if (synergyIds.has('combo_cataclysm_savant')) {
+    ultRegen += activeRelics.length * 2;
+  }
 
   const finalMaxHp = Math.round(maxHp);
   const finalAtk = Math.round(atk);
   const finalDef = Math.round(armor);
-  // Flat Attacks per Turn: 1 to 4 whole integer!
-  const finalSpd = Math.min(4, Math.max(1, Math.round(spd)));
+  // Uniform pace: every fighter acts once per turn (bonus attacks come from passives & path cadences)
+  const finalSpd = 1;
   const finalCrit = Math.max(0, Math.round(crit));
   const finalLifesteal = Math.max(0, Math.round(lifesteal));
-  const finalUltRegen = Math.min(35, Math.max(12, Math.round(ultRegen)));
-  const totalPathTiers = wTier + tTier + rTier + zTier + nTier;
+  const finalUltRegen = Math.min(60, Math.max(12, Math.round(ultRegen)));
+  const totalPathTiers =
+    wTier + bbTier + tTier + mTier + rTier + bmTier + zTier + exTier + nTier + wiTier;
   const skillPower =
     equippedSkills.reduce((sum, s) => sum + s.rank * 32, 0) +
     activeSynergies.length * 48 +
     totalPathTiers * 34;
   const hasRanger =
     rTier > 0 ||
+    bmTier > 0 ||
     equippedSkills.some((s) => s.id === 'ranger_passive' || s.id === 'ranger_active');
 
   const compList: PlayerCompanion[] = Array.isArray(companionOrCompanions)
@@ -3568,7 +4942,7 @@ export function computeHeroStats(
 
   const powerRating = Math.round(
     finalMaxHp * 0.4 +
-      finalAtk * 4.2 * (0.7 + finalSpd * 0.35) +
+      finalAtk * 4.4 +
       finalDef * 4.2 +
       finalUltRegen * 2.4 +
       finalCrit * 1.8 +
@@ -3904,10 +5278,10 @@ export function generateCardChoices(params: {
   };
 
   const pickThreePathCards = (): StageCard[] => {
-    const owned = ALL_SKILL_TREES.filter((p) => effectivePaths.includes(p)).sort(
+    const owned = DRAFTABLE_PATHS.filter((p) => effectivePaths.includes(p)).sort(
       (a, b) => (pathCardCounts[b] ?? 0) - (pathCardCounts[a] ?? 0) + (Math.random() - 0.5) * 2
     );
-    const unowned = ALL_SKILL_TREES.filter((p) => !effectivePaths.includes(p)).sort(
+    const unowned = DRAFTABLE_PATHS.filter((p) => !effectivePaths.includes(p)).sort(
       () => Math.random() - 0.5
     );
 
@@ -4013,7 +5387,7 @@ export function generateCardChoices(params: {
         maxHp: Math.round(88 * escScale * mult),
         atk: Math.round(13 * escScale * mult),
         def: Math.round((2 + stage + battleDifficultyTier) * (tier === 'boss' ? 1.2 : tier === 'skirmish' ? 0.85 : 1)),
-        spd: tier === 'boss' && stage >= 2 ? 2 : battleDifficultyTier >= 3 && tier !== 'skirmish' ? 2 : 1,
+        spd: 1,
         crit: (tier === 'boss' ? 14 : tier === 'hunt' ? 8 : 5) + stage * 2,
         expReward,
         goldReward,
@@ -4512,14 +5886,7 @@ export function generateFightStepCards(stage: number, _battleDifficultyTier: num
           ? Math.round(atkBase * 0.98)
           : Math.round(atkBase * 0.92);
     const def = tier === 'challenge' ? armBase + 3 : armBase;
-    const spd =
-      tier === 'challenge'
-        ? monsterLevel >= 8
-          ? 3
-          : 2
-        : monsterLevel >= 5
-          ? 2
-          : 1;
+    const spd = 1;
     const crit =
       tier === 'challenge'
         ? Math.min(5, Math.floor(monsterLevel / 2) + 1)
@@ -4869,7 +6236,6 @@ export function formatBonusLine(bonus: GearBonus): string {
   if (bonus.maxHp) parts.push(`+${bonus.maxHp} HP`);
   if (bonus.atk) parts.push(`+${bonus.atk} ATK`);
   if (bonus.def) parts.push(`+${bonus.def} ARM`);
-  if (bonus.spd) parts.push(`+${bonus.spd} SPD`);
   if (bonus.ultRegen) parts.push(`+${bonus.ultRegen} ULT/t`);
   if (bonus.crit) parts.push(`+${bonus.crit} CRIT`);
   if (bonus.lifesteal) parts.push(`+${bonus.lifesteal} Drain`);
