@@ -1,12 +1,69 @@
+import type { CSSProperties } from 'react';
 import { GearRarity, HeroClassId, SkillTree } from '../shared/gameTypes';
+import { getHeroArtStyle, HeroArtStyle } from './heroArtStyle';
 
 export const HERO_PORTRAITS: Record<HeroClassId, string> = {
-  vanguard: '/src/assets/images/hero_vanguard_1795936381316.jpg',
-  shadowblade: '/src/assets/images/hero_shadowblade_1795936382476.jpg',
-  pyromancer: '/src/assets/images/hero_pyromancer_1795936383745.jpg',
-  warden: '/src/assets/images/hero_warden_1795936385523.jpg',
-  necromancer: '/src/assets/images/hero_necromancer_1796123620727.jpg',
+  vanguard: '/src/assets/images/anime_hero_vanguard_1796167005544.jpg',
+  shadowblade: '/src/assets/images/anime_hero_shadowblade_1796167006120.jpg',
+  pyromancer: '/src/assets/images/anime_hero_pyromancer_1796167008138.jpg',
+  warden: '/src/assets/images/anime_hero_warden_1796167007695.jpg',
+  necromancer: '/src/assets/images/anime_hero_necromancer_1796167009481.jpg',
 };
+
+export const PIXEL_ANIME_HERO_PORTRAITS: Record<HeroClassId, string> = {
+  vanguard: '/src/assets/images/pixel_hero_vanguard_1796329863368.jpg',
+  shadowblade: '/src/assets/images/pixel_hero_shadowblade_1796329864808.jpg',
+  pyromancer: '/src/assets/images/pixel_hero_pyromancer_1796329866562.jpg',
+  warden: '/src/assets/images/pixel_hero_warden_1796329867003.jpg',
+  necromancer: '/src/assets/images/pixel_hero_necromancer_1796329867118.jpg',
+};
+
+export const DARK_PIXEL_HERO_PORTRAITS: Record<HeroClassId, string> = {
+  vanguard: '/src/assets/images/dark_pixel_vanguard_1796330846072.jpg',
+  shadowblade: '/src/assets/images/dark_pixel_shadowblade_1796330846337.jpg',
+  pyromancer: '/src/assets/images/dark_pixel_pyromancer_1796330849895.jpg',
+  warden: '/src/assets/images/dark_pixel_warden_1796330849506.jpg',
+  necromancer: '/src/assets/images/dark_pixel_necromancer_1796330851371.jpg',
+};
+
+export const BLOOD_MOON_HERO_PORTRAITS: Record<HeroClassId, string> = {
+  vanguard: '/src/assets/images/blood_pixel_vanguard_1796331885946.jpg',
+  shadowblade: '/src/assets/images/blood_pixel_shadowblade_1796331888131.jpg',
+  pyromancer: '/src/assets/images/blood_pixel_pyromancer_1796331888717.jpg',
+  warden: '/src/assets/images/blood_pixel_warden_1796331889651.jpg',
+  necromancer: '/src/assets/images/blood_pixel_necromancer_1796331892227.jpg',
+};
+
+export function getHeroPortrait(
+  classId: HeroClassId,
+  style: HeroArtStyle = getHeroArtStyle()
+): string {
+  if (style === 'blood_moon') return BLOOD_MOON_HERO_PORTRAITS[classId];
+  if (style === 'celestial_gold') return PIXEL_ANIME_HERO_PORTRAITS[classId];
+  if (style === 'frost_wraith') return DARK_PIXEL_HERO_PORTRAITS[classId];
+  if (style === 'dark_pixel_anime') return DARK_PIXEL_HERO_PORTRAITS[classId];
+  if (style === 'pixel_anime') return PIXEL_ANIME_HERO_PORTRAITS[classId];
+  return HERO_PORTRAITS[classId];
+}
+
+export function getHeroPortraitImgStyle(
+  style: HeroArtStyle = getHeroArtStyle()
+): CSSProperties | undefined {
+  if (style === 'classic') return undefined;
+  if (style === 'celestial_gold') {
+    return {
+      imageRendering: 'pixelated',
+      filter: 'sepia(0.55) saturate(1.85) hue-rotate(-10deg) brightness(1.15) contrast(1.08)',
+    };
+  }
+  if (style === 'frost_wraith') {
+    return {
+      imageRendering: 'pixelated',
+      filter: 'hue-rotate(172deg) saturate(1.45) brightness(1.08) contrast(1.12)',
+    };
+  }
+  return { imageRendering: 'pixelated' };
+}
 
 export const STAGE_MAP_IMAGE = '/src/assets/images/map_arena_backdrop_1795936385956.jpg';
 export const ARENA_BACKDROP_IMAGE = '/src/assets/images/colosseum_battlefield_1795936385846.jpg';
@@ -14,6 +71,36 @@ export const ARENA_BACKDROP_IMAGE = '/src/assets/images/colosseum_battlefield_17
 export const SCENE_WILDERNESS_HUNT = '/src/assets/images/scene_wilderness_hunt_1795939287545.jpg';
 export const SCENE_QUEST_VAULT = '/src/assets/images/scene_quest_vault_1795939288656.jpg';
 export const SCENE_BLACKSMITH_FORGE = '/src/assets/images/scene_blacksmith_forge_1795939289077.jpg';
+
+export const CARD_PATH_ART: Record<SkillTree, string> = {
+  Warrior: '/src/assets/images/card_art_warrior_1796266787852.jpg',
+  Thief: '/src/assets/images/card_art_assassin_1796266787586.jpg',
+  Ranger: '/src/assets/images/card_art_ranger_1796266788922.jpg',
+  Wizard: '/src/assets/images/card_art_wizard_1796266790587.jpg',
+  Necromancer: '/src/assets/images/card_art_necromancer_1796266790305.jpg',
+};
+
+export const PATH_HERO_PORTRAIT: Record<SkillTree, string> = {
+  Warrior: HERO_PORTRAITS.vanguard,
+  Thief: HERO_PORTRAITS.shadowblade,
+  Ranger: HERO_PORTRAITS.warden,
+  Wizard: HERO_PORTRAITS.pyromancer,
+  Necromancer: HERO_PORTRAITS.necromancer,
+};
+
+export function getPathHeroPortrait(
+  tree: SkillTree,
+  style: HeroArtStyle = getHeroArtStyle()
+): string {
+  const map: Record<SkillTree, HeroClassId> = {
+    Warrior: 'vanguard',
+    Thief: 'shadowblade',
+    Ranger: 'warden',
+    Wizard: 'pyromancer',
+    Necromancer: 'necromancer',
+  };
+  return getHeroPortrait(map[tree], style);
+}
 
 export const BIOME_FILTERS: Record<string, { filter: string; overlay: string; accent: string }> = {
   timberlands: {
@@ -73,32 +160,27 @@ export const CLASS_ACCENT: Record<HeroClassId, string> = {
 };
 
 export const TREE_STYLE: Record<SkillTree, { text: string; border: string; bg: string }> = {
-  Juggernaut: {
+  Warrior: {
     text: 'text-sky-300',
     border: 'border-sky-500/45',
     bg: 'bg-sky-950/35',
   },
-  Flurry: {
+  Thief: {
     text: 'text-yellow-300',
     border: 'border-yellow-500/45',
     bg: 'bg-yellow-950/30',
   },
-  Executioner: {
-    text: 'text-rose-300',
-    border: 'border-rose-500/45',
-    bg: 'bg-rose-950/35',
-  },
-  Beastmaster: {
+  Ranger: {
     text: 'text-emerald-300',
     border: 'border-emerald-500/45',
     bg: 'bg-emerald-950/30',
   },
-  Artificer: {
+  Wizard: {
     text: 'text-amber-300',
     border: 'border-amber-500/45',
     bg: 'bg-amber-950/30',
   },
-  Occultist: {
+  Necromancer: {
     text: 'text-purple-300',
     border: 'border-purple-500/45',
     bg: 'bg-purple-950/35',

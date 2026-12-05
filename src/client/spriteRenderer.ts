@@ -5,6 +5,8 @@ import {
   MonsterArchetype,
   PlayerSkill,
 } from '../shared/gameTypes';
+import { getHeroArtStyle } from './heroArtStyle';
+import { drawPixelAnimeHeroSprite } from './pixelAnimeHeroSprites';
 
 export interface SpriteDrawOptions {
   x: number;
@@ -1485,64 +1487,85 @@ export function drawHeroSprite(
 
   ctx.translate(Math.round(lungeShift), Math.round(-walkBob - casterHover - victoryBounce));
 
-  // Select compiled dark-fantasy pixel sprite frame
-  let sprite: CompiledSprite;
-  const frameTag = victory ? 'vic' : strikeWindow ? 'atk' : idleToggle ? 'idA' : 'idB';
-
-  if (classId === 'vanguard') {
-    const grid =
-      frameTag === 'vic'
-        ? VANGUARD_VICTORY
-        : frameTag === 'atk'
-          ? VANGUARD_ATTACK
-          : frameTag === 'idA'
-            ? VANGUARD_IDLE_A
-            : VANGUARD_IDLE_B;
-    sprite = compilePixelSprite(`hero_vanguard_${frameTag}`, grid, VANGUARD_PALETTE);
-  } else if (classId === 'shadowblade') {
-    const grid =
-      frameTag === 'vic'
-        ? SHADOWBLADE_VICTORY
-        : frameTag === 'atk'
-          ? SHADOWBLADE_ATTACK
-          : frameTag === 'idA'
-            ? SHADOWBLADE_IDLE_A
-            : SHADOWBLADE_IDLE_B;
-    sprite = compilePixelSprite(`hero_shadowblade_${frameTag}`, grid, SHADOWBLADE_PALETTE);
-  } else if (classId === 'pyromancer') {
-    const grid =
-      frameTag === 'vic'
-        ? PYROMANCER_VICTORY
-        : frameTag === 'atk'
-          ? PYROMANCER_ATTACK
-          : frameTag === 'idA'
-            ? PYROMANCER_IDLE_A
-            : PYROMANCER_IDLE_B;
-    sprite = compilePixelSprite(`hero_pyromancer_${frameTag}`, grid, PYROMANCER_PALETTE);
-  } else if (classId === 'necromancer') {
-    const grid =
-      frameTag === 'vic'
-        ? NECROMANCER_VICTORY
-        : frameTag === 'atk'
-          ? NECROMANCER_ATTACK
-          : frameTag === 'idA'
-            ? NECROMANCER_IDLE_A
-            : NECROMANCER_IDLE_B;
-    sprite = compilePixelSprite(`hero_necromancer_${frameTag}`, grid, NECROMANCER_PALETTE);
+  const artStyle = getHeroArtStyle();
+  if (artStyle !== 'classic') {
+    const variant =
+      artStyle === 'blood_moon'
+        ? 'blood_moon'
+        : artStyle === 'celestial_gold'
+          ? 'celestial_gold'
+          : artStyle === 'frost_wraith'
+            ? 'frost_wraith'
+            : artStyle === 'dark_pixel_anime'
+              ? 'dark_fantasy'
+              : 'bright';
+    drawPixelAnimeHeroSprite(ctx, classId, {
+      timeSec,
+      strikeWindow,
+      victory,
+      koProgress,
+      variant,
+    });
   } else {
-    const grid =
-      frameTag === 'vic'
-        ? WARDEN_VICTORY
-        : frameTag === 'atk'
-          ? WARDEN_ATTACK
-          : frameTag === 'idA'
-            ? WARDEN_IDLE_A
-            : WARDEN_IDLE_B;
-    sprite = compilePixelSprite(`hero_warden_${frameTag}`, grid, WARDEN_PALETTE);
-  }
+    // Select compiled classic dark-fantasy pixel sprite frame
+    let sprite: CompiledSprite;
+    const frameTag = victory ? 'vic' : strikeWindow ? 'atk' : idleToggle ? 'idA' : 'idB';
 
-  const pixelSize = 3.4;
-  drawCompiledPixelSprite(ctx, sprite, pixelSize, 0, 2);
+    if (classId === 'vanguard') {
+      const grid =
+        frameTag === 'vic'
+          ? VANGUARD_VICTORY
+          : frameTag === 'atk'
+            ? VANGUARD_ATTACK
+            : frameTag === 'idA'
+              ? VANGUARD_IDLE_A
+              : VANGUARD_IDLE_B;
+      sprite = compilePixelSprite(`hero_vanguard_${frameTag}`, grid, VANGUARD_PALETTE);
+    } else if (classId === 'shadowblade') {
+      const grid =
+        frameTag === 'vic'
+          ? SHADOWBLADE_VICTORY
+          : frameTag === 'atk'
+            ? SHADOWBLADE_ATTACK
+            : frameTag === 'idA'
+              ? SHADOWBLADE_IDLE_A
+              : SHADOWBLADE_IDLE_B;
+      sprite = compilePixelSprite(`hero_shadowblade_${frameTag}`, grid, SHADOWBLADE_PALETTE);
+    } else if (classId === 'pyromancer') {
+      const grid =
+        frameTag === 'vic'
+          ? PYROMANCER_VICTORY
+          : frameTag === 'atk'
+            ? PYROMANCER_ATTACK
+            : frameTag === 'idA'
+              ? PYROMANCER_IDLE_A
+              : PYROMANCER_IDLE_B;
+      sprite = compilePixelSprite(`hero_pyromancer_${frameTag}`, grid, PYROMANCER_PALETTE);
+    } else if (classId === 'necromancer') {
+      const grid =
+        frameTag === 'vic'
+          ? NECROMANCER_VICTORY
+          : frameTag === 'atk'
+            ? NECROMANCER_ATTACK
+            : frameTag === 'idA'
+              ? NECROMANCER_IDLE_A
+              : NECROMANCER_IDLE_B;
+      sprite = compilePixelSprite(`hero_necromancer_${frameTag}`, grid, NECROMANCER_PALETTE);
+    } else {
+      const grid =
+        frameTag === 'vic'
+          ? WARDEN_VICTORY
+          : frameTag === 'atk'
+            ? WARDEN_ATTACK
+            : frameTag === 'idA'
+              ? WARDEN_IDLE_A
+              : WARDEN_IDLE_B;
+      sprite = compilePixelSprite(`hero_warden_${frameTag}`, grid, WARDEN_PALETTE);
+    }
+
+    const pixelSize = 3.4;
+    drawCompiledPixelSprite(ctx, sprite, pixelSize, 0, 2);
+  }
 
   // Class-specific dynamic pixel accents (orbiting ember motes / amethyst soul wisps)
   if (classId === 'pyromancer' && koProgress === 0) {
@@ -1633,37 +1656,34 @@ function drawSkillAuras(
   scale: number,
   timeSec: number
 ): void {
-  const jugCount = skills.filter(
-    (s) => s.id === 'juggernaut_passive' || s.id === 'juggernaut_active'
+  const warriorCount = skills.filter(
+    (s) => s.id === 'warrior_passive' || s.id === 'warrior_active'
   ).length;
-  const flurryCount = skills.filter(
-    (s) => s.id === 'flurry_passive' || s.id === 'flurry_active'
+  const thiefCount = skills.filter(
+    (s) => s.id === 'thief_passive' || s.id === 'thief_active'
   ).length;
-  const execCount = skills.filter(
-    (s) => s.id === 'executioner_passive' || s.id === 'executioner_active'
+  const rangerCount = skills.filter(
+    (s) => s.id === 'ranger_passive' || s.id === 'ranger_active'
   ).length;
-  const beastCount = skills.filter(
-    (s) => s.id === 'beastmaster_passive' || s.id === 'beastmaster_active'
+  const wizardCount = skills.filter(
+    (s) => s.id === 'wizard_passive' || s.id === 'wizard_active'
   ).length;
-  const artCount = skills.filter(
-    (s) => s.id === 'artificer_passive' || s.id === 'artificer_active'
-  ).length;
-  const occCount = skills.filter(
-    (s) => s.id === 'occultist_passive' || s.id === 'occultist_active'
+  const necroCount = skills.filter(
+    (s) => s.id === 'necromancer_passive' || s.id === 'necromancer_active'
   ).length;
 
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
 
-  // Juggernaut: Iron/Frost Thorned Aegis Ring
-  if (jugCount > 0) {
-    ctx.strokeStyle = jugCount >= 2 ? 'rgba(125, 211, 252, 0.85)' : 'rgba(56, 189, 248, 0.55)';
+  // Warrior Path: Iron/Frost Thorned Aegis Ring
+  if (warriorCount > 0) {
+    ctx.strokeStyle = warriorCount >= 2 ? 'rgba(125, 211, 252, 0.85)' : 'rgba(56, 189, 248, 0.55)';
     ctx.lineWidth = 2.5;
     ctx.beginPath();
     ctx.ellipse(0, 0, 42 * scale, 10 * scale, 0, 0, Math.PI * 2);
     ctx.stroke();
 
-    const spikes = jugCount >= 2 ? 6 : 3;
+    const spikes = warriorCount >= 2 ? 6 : 3;
     for (let i = 0; i < spikes; i++) {
       const a = timeSec * 1.4 + (i * Math.PI * 2) / spikes;
       const rx = Math.round(Math.cos(a) * 38 * scale);
@@ -1673,25 +1693,21 @@ function drawSkillAuras(
     }
   }
 
-  // Flurry: Rapid Orbiting Lightning/Wind Sparks
-  if (flurryCount > 0) {
-    for (let i = 0; i < (flurryCount >= 2 ? 5 : 3); i++) {
-      const a = timeSec * 4.2 + (i * Math.PI * 2) / (flurryCount >= 2 ? 5 : 3);
-      const sx = Math.round(Math.cos(a) * 36 * scale);
-      const sy = Math.round(-54 * scale + Math.sin(a * 1.8) * 18 * scale);
-      drawPixelRect(ctx, sx - 2, sy - 2, 4, 4, '#fde047');
-      drawPixelRect(ctx, sx - 4, sy - 1, 2, 2, '#fef08a');
-    }
-  }
-
-  // Executioner: Crimson Crit Ground Ring & Razor Glints
-  if (execCount > 0) {
-    ctx.strokeStyle = execCount >= 2 ? 'rgba(244, 63, 94, 0.82)' : 'rgba(244, 63, 94, 0.5)';
+  // Thief's Path: Crimson Crit Ground Ring & Rapid Blade Sparks
+  if (thiefCount > 0) {
+    ctx.strokeStyle = thiefCount >= 2 ? 'rgba(244, 63, 94, 0.82)' : 'rgba(244, 63, 94, 0.5)';
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.ellipse(0, -1, (35 + Math.sin(timeSec * 6) * 3) * scale, 8 * scale, 0, 0, Math.PI * 2);
     ctx.stroke();
-    if (execCount >= 2) {
+    for (let i = 0; i < (thiefCount >= 2 ? 5 : 3); i++) {
+      const a = timeSec * 4.2 + (i * Math.PI * 2) / (thiefCount >= 2 ? 5 : 3);
+      const sx = Math.round(Math.cos(a) * 36 * scale);
+      const sy = Math.round(-54 * scale + Math.sin(a * 1.8) * 18 * scale);
+      drawPixelRect(ctx, sx - 2, sy - 2, 4, 4, '#fb7185');
+      drawPixelRect(ctx, sx - 4, sy - 1, 2, 2, '#fda4af');
+    }
+    if (thiefCount >= 2) {
       const g = ctx.createRadialGradient(0, -50 * scale, 4, 0, -50 * scale, 48 * scale);
       g.addColorStop(0, 'rgba(244, 63, 94, 0.22)');
       g.addColorStop(1, 'rgba(244, 63, 94, 0)');
@@ -1702,9 +1718,9 @@ function drawSkillAuras(
     }
   }
 
-  // Beastmaster: Emerald Primal Bond Motes
-  if (beastCount > 0) {
-    for (let i = 0; i < (beastCount >= 2 ? 5 : 3); i++) {
+  // Ranger Path: Emerald Primal Bond Motes
+  if (rangerCount > 0) {
+    for (let i = 0; i < (rangerCount >= 2 ? 5 : 3); i++) {
       const rise = ((timeSec * 30 + i * 18) % 68) * scale;
       const vx = Math.round(Math.sin(timeSec * 2.5 + i * 1.9) * 30 * scale);
       drawPixelRect(ctx, vx - 2, -10 * scale - rise, 5, 5, '#34d399');
@@ -1712,19 +1728,19 @@ function drawSkillAuras(
     }
   }
 
-  // Artificer: Golden Orbiting Relic Prisms & Halo
-  if (artCount > 0) {
-    const r = (artCount >= 2 ? 54 : 42) * scale;
+  // Wizard Path: Golden Orbiting Arcane Prisms & Halo
+  if (wizardCount > 0) {
+    const r = (wizardCount >= 2 ? 54 : 42) * scale;
     const g = ctx.createRadialGradient(0, -54 * scale, 4, 0, -54 * scale, r);
-    g.addColorStop(0, artCount >= 2 ? 'rgba(254, 240, 138, 0.28)' : 'rgba(251, 191, 36, 0.18)');
+    g.addColorStop(0, wizardCount >= 2 ? 'rgba(254, 240, 138, 0.28)' : 'rgba(251, 191, 36, 0.18)');
     g.addColorStop(1, 'rgba(251, 191, 36, 0)');
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.arc(0, -54 * scale, r, 0, Math.PI * 2);
     ctx.fill();
 
-    for (let i = 0; i < (artCount >= 2 ? 3 : 2); i++) {
-      const a = timeSec * 1.9 + (i * Math.PI * 2) / (artCount >= 2 ? 3 : 2);
+    for (let i = 0; i < (wizardCount >= 2 ? 3 : 2); i++) {
+      const a = timeSec * 1.9 + (i * Math.PI * 2) / (wizardCount >= 2 ? 3 : 2);
       const px = Math.round(Math.cos(a) * 36 * scale);
       const py = Math.round(-62 * scale + Math.sin(a) * 12 * scale);
       drawPixelRect(ctx, px - 3, py - 4, 6, 8, '#f59e0b');
@@ -1732,15 +1748,15 @@ function drawSkillAuras(
     }
   }
 
-  // Occultist: Void Purple Curse Sigil & Rising Wisps
-  if (occCount > 0) {
-    ctx.strokeStyle = occCount >= 2 ? 'rgba(192, 132, 252, 0.8)' : 'rgba(147, 51, 234, 0.5)';
+  // Necromancer Path: Void Purple Curse Sigil & Rising Wisps
+  if (necroCount > 0) {
+    ctx.strokeStyle = necroCount >= 2 ? 'rgba(192, 132, 252, 0.8)' : 'rgba(147, 51, 234, 0.5)';
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.ellipse(0, 1, 38 * scale, 9 * scale, 0, 0, Math.PI * 2);
     ctx.stroke();
 
-    for (let i = 0; i < (occCount >= 2 ? 4 : 2); i++) {
+    for (let i = 0; i < (necroCount >= 2 ? 4 : 2); i++) {
       const a = -timeSec * 2.4 + (i * Math.PI) / 2;
       const sx = Math.round(Math.cos(a) * 35 * scale);
       const sy = Math.round(-44 * scale + Math.sin(a) * 18 * scale);

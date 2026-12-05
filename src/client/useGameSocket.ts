@@ -1,12 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ClientMessage,
+  CompanionId,
   HeroClassId,
+  PrepSkillId,
   RoomState,
   RoomSummaryInfo,
   ServerMessage,
   SkillId,
+  TransmuteSkillInput,
   TurnActionOutcome,
+  TurnCardId,
+  UltimateChoiceId,
 } from '../shared/gameTypes';
 
 const SESSION_ROOM_KEY = 'crownfall_room_code';
@@ -129,21 +134,87 @@ export function useGameSocket() {
   }, []);
 
   const createRoom = useCallback(
-    (playerName: string, classId: HeroClassId, maxPlayers: number, quickSoloBots = false) => {
+    (
+      playerName: string,
+      classId: HeroClassId,
+      maxPlayers: number,
+      quickSoloBots = false,
+      loadout?: {
+        prepSkillId?: PrepSkillId;
+        ultimateId?: UltimateChoiceId;
+        starterCardId?: TurnCardId;
+        deckBaseExcludedKeys?: string[];
+      }
+    ) => {
       sessionStorage.setItem(SESSION_NAME_KEY, playerName);
       sessionStorage.setItem(SESSION_CLASS_KEY, classId);
       setLatestOutcome(null);
-      send({ type: 'room:create', playerName, classId, maxPlayers, quickSoloBots });
+      send({
+        type: 'room:create',
+        playerName,
+        classId,
+        prepSkillId: loadout?.prepSkillId,
+        ultimateId: loadout?.ultimateId,
+        starterCardId: loadout?.starterCardId,
+        deckBaseExcludedKeys: loadout?.deckBaseExcludedKeys,
+        maxPlayers,
+        quickSoloBots,
+      });
     },
     [send]
   );
 
   const joinRoom = useCallback(
-    (code: string, playerName: string, classId: HeroClassId) => {
+    (
+      code: string,
+      playerName: string,
+      classId: HeroClassId,
+      loadout?: {
+        prepSkillId?: PrepSkillId;
+        ultimateId?: UltimateChoiceId;
+        starterCardId?: TurnCardId;
+        deckBaseExcludedKeys?: string[];
+      }
+    ) => {
       sessionStorage.setItem(SESSION_NAME_KEY, playerName);
       sessionStorage.setItem(SESSION_CLASS_KEY, classId);
       setLatestOutcome(null);
-      send({ type: 'room:join', code: code.trim().toUpperCase(), playerName, classId });
+      send({
+        type: 'room:join',
+        code: code.trim().toUpperCase(),
+        playerName,
+        classId,
+        prepSkillId: loadout?.prepSkillId,
+        ultimateId: loadout?.ultimateId,
+        starterCardId: loadout?.starterCardId,
+        deckBaseExcludedKeys: loadout?.deckBaseExcludedKeys,
+      });
+    },
+    [send]
+  );
+
+  const quickmatch = useCallback(
+    (
+      playerName: string,
+      classId: HeroClassId,
+      maxPlayers = 2,
+      loadout?: {
+        prepSkillId?: PrepSkillId;
+        ultimateId?: UltimateChoiceId;
+        starterCardId?: TurnCardId;
+        deckBaseExcludedKeys?: string[];
+      }
+    ) => {
+      sessionStorage.setItem(SESSION_NAME_KEY, playerName);
+      sessionStorage.setItem(SESSION_CLASS_KEY, classId);
+      setLatestOutcome(null);
+      send({
+        type: 'room:quickmatch',
+        playerName,
+        classId,
+        deckBaseExcludedKeys: loadout?.deckBaseExcludedKeys,
+        maxPlayers,
+      });
     },
     [send]
   );
@@ -161,9 +232,24 @@ export function useGameSocket() {
   }, [send]);
 
   const selectClass = useCallback(
-    (classId: HeroClassId) => {
+    (
+      classId: HeroClassId,
+      loadout?: {
+        prepSkillId?: PrepSkillId;
+        ultimateId?: UltimateChoiceId;
+        starterCardId?: TurnCardId;
+        deckBaseExcludedKeys?: string[];
+      }
+    ) => {
       sessionStorage.setItem(SESSION_CLASS_KEY, classId);
-      send({ type: 'lobby:select_class', classId });
+      send({
+        type: 'lobby:select_class',
+        classId,
+        prepSkillId: loadout?.prepSkillId,
+        ultimateId: loadout?.ultimateId,
+        starterCardId: loadout?.starterCardId,
+        deckBaseExcludedKeys: loadout?.deckBaseExcludedKeys,
+      });
     },
     [send]
   );
@@ -189,6 +275,73 @@ export function useGameSocket() {
   const resignToShopping = useCallback(() => {
     send({ type: 'prep:resign_to_shopping' });
   }, [send]);
+
+  const swapTurnSlots = useCallback(
+    (fromIndex: number, toIndex: number) => {
+      send({ type: 'slots:swap', fromIndex, toIndex });
+    },
+    [send]
+  );
+
+  const removeTurnSlot = useCallback(
+    (slotIndex: number) => {
+      send({ type: 'slots:remove', slotIndex });
+    },
+    [send]
+  );
+
+  const assignTurnSlot = useCallback(
+    (slotIndex: number, cardId: TurnCardId) => {
+      send({ type: 'slots:assign', slotIndex, cardId });
+    },
+    [send]
+  );
+
+  const autofillWaitSlots = useCallback(() => {
+    send({ type: 'slots:autofill_wait' });
+  }, [send]);
+
+  const assignPassiveSlot = useCallback(
+    (slotIndex: number, skillId: SkillId) => {
+      send({ type: 'passive:assign', slotIndex, skillId });
+    },
+    [send]
+  );
+
+  const removePassiveSlot = useCallback(
+    (slotIndex: number) => {
+      send({ type: 'passive:remove', slotIndex });
+    },
+    [send]
+  );
+
+  const assignCompanionSlot = useCallback(
+    (slotIndex: number, companionId: CompanionId) => {
+      send({ type: 'companion:assign', slotIndex, companionId });
+    },
+    [send]
+  );
+
+  const removeCompanionSlot = useCallback(
+    (slotIndex: number) => {
+      send({ type: 'companion:remove', slotIndex });
+    },
+    [send]
+  );
+
+  const setPrepStance = useCallback(
+    (prepSkillId: PrepSkillId) => {
+      send({ type: 'prep:set_stance', prepSkillId });
+    },
+    [send]
+  );
+
+  const setUltimateChoice = useCallback(
+    (ultimateId: UltimateChoiceId) => {
+      send({ type: 'prep:set_ultimate', ultimateId });
+    },
+    [send]
+  );
 
   const equipRelic = useCallback(
     (relicId: string, replaceRelicId?: string) => {
@@ -233,9 +386,20 @@ export function useGameSocket() {
     send({ type: 'blacksmith:close' });
   }, [send]);
 
+  const backToShopTrip = useCallback(() => {
+    send({ type: 'shop:back_to_trip' });
+  }, [send]);
+
   const buyShopItem = useCallback(
     (itemId: string) => {
       send({ type: 'shop:buy_item', itemId });
+    },
+    [send]
+  );
+
+  const transmuteShopSkills = useCallback(
+    (skills: TransmuteSkillInput[]) => {
+      send({ type: 'shop:transmute_skills', skills });
     },
     [send]
   );
@@ -244,9 +408,52 @@ export function useGameSocket() {
     send({ type: 'shop:close' });
   }, [send]);
 
+  const scrapStationRelic = useCallback(
+    (relicId: string) => {
+      send({ type: 'scrap:relic', relicId });
+    },
+    [send]
+  );
+
+  const scrapStationMaterials = useCallback(
+    (amount: number) => {
+      send({ type: 'scrap:materials', amount });
+    },
+    [send]
+  );
+
+  const scrapStationSkill = useCallback(
+    (skill: TransmuteSkillInput) => {
+      send({ type: 'scrap:skill', skill });
+    },
+    [send]
+  );
+
+  const scrapStationPawnHp = useCallback(() => {
+    send({ type: 'scrap:pawn_hp' });
+  }, [send]);
+
+  const closeScrapStation = useCallback(() => {
+    send({ type: 'scrap:close' });
+  }, [send]);
+
   const rollGamble = useCallback(
     (wager: number) => {
       send({ type: 'gamble:roll', wager });
+    },
+    [send]
+  );
+
+  const rollRelicRoulette = useCallback(
+    (relicId: string) => {
+      send({ type: 'gamble:relic_spin', relicId });
+    },
+    [send]
+  );
+
+  const rollDicePit = useCallback(
+    (betKind: 'materials' | 'hp', amount: number) => {
+      send({ type: 'gamble:dice_roll', betKind, amount });
     },
     [send]
   );
@@ -262,6 +469,7 @@ export function useGameSocket() {
     [send]
   );
 
+  const proceedToFight = useCallback(() => send({ type: 'prep:proceed_to_fight' }), [send]);
   const finishPrepEarly = useCallback(() => send({ type: 'prep:finish_early' }), [send]);
   const readyForNextStage = useCallback(() => send({ type: 'battle:ready_next' }), [send]);
   const playAgain = useCallback(() => {
@@ -280,6 +488,7 @@ export function useGameSocket() {
     clearLatestOutcome,
     createRoom,
     joinRoom,
+    quickmatch,
     leaveRoom,
     refreshRooms,
     selectClass,
@@ -289,6 +498,16 @@ export function useGameSocket() {
     startMatch,
     pickCard,
     resignToShopping,
+    swapTurnSlots,
+    removeTurnSlot,
+    assignTurnSlot,
+    autofillWaitSlots,
+    assignPassiveSlot,
+    removePassiveSlot,
+    assignCompanionSlot,
+    removeCompanionSlot,
+    setPrepStance,
+    setUltimateChoice,
     equipRelic,
     unequipRelic,
     upgradeRelic,
@@ -296,11 +515,21 @@ export function useGameSocket() {
     scrapRelic,
     craftRelicFromMaterials,
     closeBlacksmith,
+    backToShopTrip,
     buyShopItem,
+    transmuteShopSkills,
     closeShop,
+    scrapStationRelic,
+    scrapStationMaterials,
+    scrapStationSkill,
+    scrapStationPawnHp,
+    closeScrapStation,
     rollGamble,
+    rollRelicRoulette,
+    rollDicePit,
     cancelGamble,
     pickLevelUpSkill,
+    proceedToFight,
     finishPrepEarly,
     readyForNextStage,
     playAgain,

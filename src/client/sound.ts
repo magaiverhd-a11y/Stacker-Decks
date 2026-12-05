@@ -2,105 +2,33 @@ import { HeroClassId } from '../shared/gameTypes';
 
 export type MusicTrack = 'none' | 'prep' | 'battle';
 
-// MIDI note number to Hz helper
-function midiToHz(midi: number): number {
-  return 440 * Math.pow(2, (midi - 69) / 12);
-}
+const PREP_PLAYLIST = [
+  { src: '/audio/prep_downfall.mp3', title: 'Downfall (vitalezzz)' },
+  { src: '/audio/prep_fantasy_choir_1.mp3', title: 'Fantasy Choir 1 (cesisco)' },
+] as const;
 
-/**
- * 8-bar Preparation Theme ("Lanterns of Crownfall") — D Dorian, 92 BPM (64 eighth-note steps)
- */
-const PREP_BAR_CHORDS = [
-  // Bars 1-2: Dm9
-  { bass: 38, pad: [50, 53, 57, 64], arp: [50, 57, 62, 65, 64, 62, 57, 53] },
-  { bass: 38, pad: [50, 53, 57, 64], arp: [50, 57, 62, 65, 69, 65, 62, 57] },
-  // Bars 3-4: Cmaj7
-  { bass: 36, pad: [48, 52, 55, 59], arp: [48, 55, 60, 64, 62, 60, 55, 52] },
-  { bass: 36, pad: [48, 52, 55, 59], arp: [48, 55, 60, 64, 67, 64, 60, 55] },
-  // Bars 5-6: Bbmaj7
-  { bass: 34, pad: [46, 50, 53, 57], arp: [46, 53, 58, 62, 65, 62, 58, 53] },
-  { bass: 34, pad: [46, 50, 53, 57], arp: [46, 53, 58, 62, 69, 65, 62, 58] },
-  // Bars 7-8: Asus4 -> A7 (leading warmly back to Dm)
-  { bass: 33, pad: [45, 50, 52, 57], arp: [45, 52, 57, 62, 64, 62, 57, 52] },
-  { bass: 33, pad: [45, 49, 52, 55], arp: [45, 52, 57, 61, 64, 61, 57, 52] },
-];
-
-// Gentle medieval flute/bell melody over the 64 eighth-note steps (null = rest)
-const PREP_MELODY: Array<{ note: number; len: number } | null> = [
-  // Bar 1 (Dm9)
-  { note: 69, len: 3 }, null, null, { note: 72, len: 2 }, null, { note: 74, len: 3 }, null, null,
-  // Bar 2 (Dm9)
-  { note: 72, len: 2 }, null, { note: 69, len: 2 }, null, { note: 65, len: 4 }, null, null, null,
-  // Bar 3 (Cmaj7)
-  { note: 67, len: 3 }, null, null, { note: 69, len: 2 }, null, { note: 72, len: 3 }, null, null,
-  // Bar 4 (Cmaj7)
-  { note: 71, len: 3 }, null, null, { note: 67, len: 2 }, null, { note: 64, len: 3 }, null, null,
-  // Bar 5 (Bbmaj7)
-  { note: 65, len: 3 }, null, null, { note: 69, len: 2 }, null, { note: 74, len: 3 }, null, null,
-  // Bar 6 (Bbmaj7)
-  { note: 77, len: 3 }, null, null, { note: 76, len: 2 }, null, { note: 74, len: 3 }, null, null,
-  // Bar 7 (Asus4)
-  { note: 74, len: 2 }, null, { note: 72, len: 2 }, null, { note: 69, len: 4 }, null, null, null,
-  // Bar 8 (A7)
-  { note: 69, len: 2 }, null, { note: 67, len: 2 }, null, { note: 64, len: 2 }, null, { note: 67, len: 2 }, null,
-];
-
-/**
- * 8-bar 1v1 Arena Battle Theme ("Clash of Crowns") — D Minor, 134 BPM (64 eighth-note steps)
- */
-const BATTLE_BAR_CHORDS = [
-  // Bars 1-2: Dm
-  { bass: 38, pad: [50, 57, 62], ostinato: [50, 50, 57, 50, 53, 50, 55, 50] },
-  { bass: 38, pad: [50, 57, 62], ostinato: [50, 50, 57, 50, 58, 57, 55, 53] },
-  // Bars 3-4: Bb
-  { bass: 34, pad: [46, 53, 58], ostinato: [46, 46, 53, 46, 50, 46, 53, 50] },
-  { bass: 34, pad: [46, 53, 58], ostinato: [46, 46, 53, 50, 58, 57, 55, 53] },
-  // Bar 5: Gm
-  { bass: 43, pad: [55, 58, 62], ostinato: [43, 43, 50, 43, 46, 43, 50, 46] },
-  // Bar 6: C
-  { bass: 36, pad: [48, 55, 60], ostinato: [48, 48, 55, 48, 52, 48, 55, 52] },
-  // Bar 7: Bb -> A7 tension
-  { bass: 34, pad: [46, 53, 58], ostinato: [46, 46, 53, 46, 58, 53, 50, 46] },
-  // Bar 8: A7 heroic turnaround
-  { bass: 33, pad: [45, 52, 55, 61], ostinato: [45, 45, 52, 45, 55, 52, 57, 61] },
-];
-
-// Bold dark-fantasy brass anthem over the 64 eighth-note steps
-const BATTLE_MELODY: Array<{ note: number; len: number; accent?: boolean } | null> = [
-  // Bar 1 (Dm)
-  { note: 62, len: 2, accent: true }, null, { note: 62, len: 1 }, { note: 65, len: 1 }, { note: 69, len: 3, accent: true }, null, null, { note: 67, len: 1 },
-  // Bar 2 (Dm)
-  { note: 65, len: 2 }, null, { note: 64, len: 2 }, null, { note: 62, len: 3, accent: true }, null, null, null,
-  // Bar 3 (Bb)
-  { note: 70, len: 2, accent: true }, null, { note: 70, len: 1 }, { note: 69, len: 1 }, { note: 65, len: 3, accent: true }, null, null, { note: 67, len: 1 },
-  // Bar 4 (Bb)
-  { note: 69, len: 2 }, null, { note: 67, len: 2 }, null, { note: 65, len: 2 }, null, { note: 69, len: 2, accent: true }, null,
-  // Bar 5 (Gm) — Soaring climax!
-  { note: 74, len: 3, accent: true }, null, null, { note: 72, len: 1 }, { note: 70, len: 2 }, null, { note: 69, len: 2 }, null,
-  // Bar 6 (C)
-  { note: 72, len: 3, accent: true }, null, null, { note: 70, len: 1 }, { note: 69, len: 2 }, null, { note: 67, len: 2 }, null,
-  // Bar 7 (Bb)
-  { note: 70, len: 2, accent: true }, null, { note: 69, len: 2 }, null, { note: 67, len: 2 }, null, { note: 65, len: 2 }, null,
-  // Bar 8 (A7) — Driving brass build into bar 1
-  { note: 69, len: 2, accent: true }, null, { note: 67, len: 1 }, { note: 69, len: 1 }, { note: 73, len: 3, accent: true }, null, null, { note: 76, len: 1 },
-];
+const BATTLE_TRACK = {
+  src: '/audio/battle_determined_pursuit.mp3',
+  title: 'Determined Pursuit (Emma_MA)',
+} as const;
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private sfxGain: GainNode | null = null;
-  private musicGain: GainNode | null = null;
 
   public muted = false;
   public musicEnabled = true;
 
-  // Music sequencer state
+  // HTML5 Audio soundtrack state
   private desiredTrack: MusicTrack = 'none';
   private activeTrack: MusicTrack = 'none';
-  private seqTimer: ReturnType<typeof setInterval> | null = null;
-  private nextNoteTime = 0;
-  private currentStep = 0;
+  private prepAudios: HTMLAudioElement[] = [];
+  private battleAudio: HTMLAudioElement | null = null;
+  private prepTrackIndex = 0;
+  private fadeTimer: ReturnType<typeof setInterval> | null = null;
   private unlockInstalled = false;
+  private hasUserGesture = false;
 
   private ensureContext(allowWhenSfxMuted = false): AudioContext | null {
     if ((!allowWhenSfxMuted && this.muted) || typeof window === 'undefined') return null;
@@ -113,10 +41,6 @@ class SoundEngine {
         this.sfxGain = this.ctx.createGain();
         this.sfxGain.gain.value = this.muted ? 0 : 1;
         this.sfxGain.connect(this.ctx.destination);
-
-        this.musicGain = this.ctx.createGain();
-        this.musicGain.gain.value = 0.0001;
-        this.musicGain.connect(this.ctx.destination);
       }
     }
     if (this.ctx && this.ctx.state === 'suspended') {
@@ -129,8 +53,55 @@ class SoundEngine {
     return this.sfxGain ?? ctx.destination;
   }
 
-  private getMusicDest(ctx: AudioContext): AudioNode {
-    return this.musicGain ?? ctx.destination;
+  private ensureAudioElements(): void {
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') return;
+    if (this.prepAudios.length === 0) {
+      this.prepAudios = PREP_PLAYLIST.map((item, idx) => {
+        const el = new Audio(item.src);
+        el.preload = 'auto';
+        el.loop = false;
+        el.volume = 0;
+        el.addEventListener('ended', () => {
+          if (this.activeTrack === 'prep' && this.musicEnabled && !this.muted) {
+            this.prepTrackIndex = (idx + 1) % PREP_PLAYLIST.length;
+            const nextEl = this.prepAudios[this.prepTrackIndex];
+            if (nextEl) {
+              nextEl.currentTime = 0;
+              this.crossfadeToActiveElement();
+            }
+          }
+        });
+        return el;
+      });
+    }
+    if (!this.battleAudio) {
+      const el = new Audio(BATTLE_TRACK.src);
+      el.preload = 'auto';
+      el.loop = true;
+      el.volume = 0;
+      this.battleAudio = el;
+    }
+  }
+
+  private getAllMusicElements(): HTMLAudioElement[] {
+    const list: HTMLAudioElement[] = [...this.prepAudios];
+    if (this.battleAudio) list.push(this.battleAudio);
+    return list;
+  }
+
+  private getActiveElement(): HTMLAudioElement | null {
+    this.ensureAudioElements();
+    if (this.activeTrack === 'battle') return this.battleAudio;
+    if (this.activeTrack === 'prep') return this.prepAudios[this.prepTrackIndex] ?? null;
+    return null;
+  }
+
+  public getCurrentTrackTitle(): string {
+    if (this.desiredTrack === 'battle') return BATTLE_TRACK.title;
+    if (this.desiredTrack === 'prep') {
+      return PREP_PLAYLIST[this.prepTrackIndex]?.title ?? PREP_PLAYLIST[0].title;
+    }
+    return 'Music Off';
   }
 
   public installAutoUnlock(): void {
@@ -138,12 +109,14 @@ class SoundEngine {
     this.unlockInstalled = true;
 
     const unlock = () => {
+      this.hasUserGesture = true;
       const ctx = this.ensureContext(true);
       if (ctx && ctx.state === 'suspended') {
         ctx.resume().catch(() => {});
       }
       if (this.desiredTrack !== 'none' && this.musicEnabled && !this.muted) {
-        this.startOrCrossfadeMusic(this.desiredTrack);
+        this.activeTrack = this.desiredTrack;
+        this.crossfadeToActiveElement();
       }
     };
 
@@ -153,465 +126,145 @@ class SoundEngine {
 
   public setMuted(muted: boolean): void {
     this.muted = muted;
-    if (this.ctx && this.sfxGain && this.musicGain) {
+    if (this.ctx && this.sfxGain) {
       const now = this.ctx.currentTime;
       this.sfxGain.gain.cancelScheduledValues(now);
       this.sfxGain.gain.setTargetAtTime(muted ? 0 : 1, now, 0.04);
+    }
 
-      this.musicGain.gain.cancelScheduledValues(now);
-      if (muted || !this.musicEnabled || this.desiredTrack === 'none') {
-        this.musicGain.gain.setTargetAtTime(0.0001, now, 0.08);
-      } else {
-        this.musicGain.gain.setTargetAtTime(this.targetMusicVolume(this.desiredTrack), now, 0.14);
-        if (this.activeTrack !== this.desiredTrack) {
-          this.startOrCrossfadeMusic(this.desiredTrack);
-        }
-      }
+    if (muted || !this.musicEnabled || this.desiredTrack === 'none') {
+      this.fadeOutAllMusic();
+    } else {
+      this.activeTrack = this.desiredTrack;
+      this.crossfadeToActiveElement();
     }
   }
 
   public setMusicEnabled(enabled: boolean): void {
     this.musicEnabled = enabled;
-    const ctx = this.ensureContext(true);
-    if (!ctx || !this.musicGain) return;
-    const now = ctx.currentTime;
-    this.musicGain.gain.cancelScheduledValues(now);
+    this.hasUserGesture = true;
+    this.ensureContext(true);
 
     if (!enabled || this.muted || this.desiredTrack === 'none') {
-      this.musicGain.gain.setTargetAtTime(0.0001, now, 0.1);
-      this.stopSequencer();
+      this.fadeOutAllMusic();
     } else {
-      this.startOrCrossfadeMusic(this.desiredTrack);
+      this.activeTrack = this.desiredTrack;
+      this.crossfadeToActiveElement();
     }
   }
 
-  public setMusicTrack(track: MusicTrack): void {
+  public setMusicTrack(track: MusicTrack, rotatePrepOnReturn = false): void {
     this.installAutoUnlock();
+    const prevDesired = this.desiredTrack;
     this.desiredTrack = track;
 
-    if (track === 'none' || !this.musicEnabled || this.muted) {
-      if (this.ctx && this.musicGain) {
-        const now = this.ctx.currentTime;
-        this.musicGain.gain.cancelScheduledValues(now);
-        this.musicGain.gain.setTargetAtTime(0.0001, now, 0.12);
+    if (track === 'prep' && prevDesired === 'battle' && rotatePrepOnReturn) {
+      this.prepTrackIndex = (this.prepTrackIndex + 1) % PREP_PLAYLIST.length;
+      const nextEl = this.prepAudios[this.prepTrackIndex];
+      if (nextEl) {
+        nextEl.currentTime = 0;
       }
-      this.stopSequencer();
+    }
+
+    if (track === 'battle' && prevDesired !== 'battle' && this.battleAudio) {
+      // Restart boss battle track cleanly on each new fight
+      this.battleAudio.currentTime = 0;
+    }
+
+    if (track === 'none' || !this.musicEnabled || this.muted) {
+      this.activeTrack = 'none';
+      this.fadeOutAllMusic();
       return;
     }
 
-    // Only start immediately if AudioContext is already created & running; otherwise auto-unlock will kick it in on first gesture
-    if (!this.ctx) {
+    this.activeTrack = track;
+    if (!this.hasUserGesture) {
+      this.ensureAudioElements();
       return;
     }
-    this.startOrCrossfadeMusic(track);
+    this.crossfadeToActiveElement();
   }
 
   private targetMusicVolume(track: MusicTrack): number {
-    return track === 'battle' ? 0.42 : 0.36;
+    return track === 'battle' ? 0.44 : 0.36;
   }
 
-  private startOrCrossfadeMusic(track: MusicTrack): void {
-    const ctx = this.ensureContext(true);
-    if (!ctx || !this.musicGain) return;
-    if (ctx.state === 'suspended') {
-      ctx.resume().catch(() => {});
-    }
-
-    const now = ctx.currentTime;
-    if (this.activeTrack === track && this.seqTimer !== null) {
-      // Just ensure volume is raised smoothly
-      this.musicGain.gain.cancelScheduledValues(now);
-      this.musicGain.gain.setTargetAtTime(this.targetMusicVolume(track), now, 0.18);
+  private crossfadeToActiveElement(): void {
+    this.ensureAudioElements();
+    const targetEl = this.getActiveElement();
+    if (!targetEl || this.muted || !this.musicEnabled) {
+      this.fadeOutAllMusic();
       return;
     }
 
-    // Crossfade transition into the new track
-    this.stopSequencer();
-    this.activeTrack = track;
-    this.currentStep = 0;
-    this.nextNoteTime = now + 0.08;
-
-    this.musicGain.gain.cancelScheduledValues(now);
-    this.musicGain.gain.setValueAtTime(Math.max(0.0001, this.musicGain.gain.value), now);
-    this.musicGain.gain.linearRampToValueAtTime(0.0001, now + 0.12);
-    this.musicGain.gain.linearRampToValueAtTime(this.targetMusicVolume(track), now + 0.55);
-
-    this.seqTimer = setInterval(() => this.schedulerTick(), 45);
-  }
-
-  private stopSequencer(): void {
-    if (this.seqTimer !== null) {
-      clearInterval(this.seqTimer);
-      this.seqTimer = null;
-    }
-    this.activeTrack = 'none';
-  }
-
-  private schedulerTick(): void {
-    if (!this.ctx || this.ctx.state !== 'running') return;
-    if (this.muted || !this.musicEnabled || this.activeTrack === 'none') return;
-
-    const bpm = this.activeTrack === 'battle' ? 134 : 92;
-    const eighthSec = 60 / bpm / 2;
-    const lookaheadSec = 0.16;
-
-    // Catch up cleanly if the browser tab was backgrounded
-    if (this.nextNoteTime < this.ctx.currentTime - 0.5) {
-      this.nextNoteTime = this.ctx.currentTime + 0.05;
+    const targetVol = this.targetMusicVolume(this.activeTrack);
+    if (targetEl.paused) {
+      targetEl.play().catch(() => {});
     }
 
-    while (this.nextNoteTime < this.ctx.currentTime + lookaheadSec) {
-      if (this.activeTrack === 'prep') {
-        this.schedulePrepStep(this.ctx, this.currentStep, this.nextNoteTime, eighthSec);
-      } else if (this.activeTrack === 'battle') {
-        this.scheduleBattleStep(this.ctx, this.currentStep, this.nextNoteTime, eighthSec);
+    if (this.fadeTimer !== null) {
+      clearInterval(this.fadeTimer);
+      this.fadeTimer = null;
+    }
+
+    const stepMs = 30;
+    const delta = 0.035;
+    this.fadeTimer = setInterval(() => {
+      let settled = true;
+      for (const el of this.getAllMusicElements()) {
+        if (el === targetEl) {
+          if (Math.abs(el.volume - targetVol) > 0.01) {
+            settled = false;
+            el.volume =
+              el.volume < targetVol
+                ? Math.min(targetVol, el.volume + delta)
+                : Math.max(targetVol, el.volume - delta);
+          } else {
+            el.volume = targetVol;
+          }
+        } else if (!el.paused || el.volume > 0.005) {
+          if (el.volume > delta) {
+            settled = false;
+            el.volume = Math.max(0, el.volume - delta * 1.4);
+          } else {
+            el.volume = 0;
+            el.pause();
+          }
+        }
       }
-      this.nextNoteTime += eighthSec;
-      this.currentStep = (this.currentStep + 1) % 64;
-    }
-  }
 
-  // ==================== MUSIC SYNTHESIS VOICES ====================
-
-  private playMusicPad(
-    ctx: AudioContext,
-    midiNotes: number[],
-    time: number,
-    duration: number,
-    volume: number,
-    cutoff = 850
-  ): void {
-    const dest = this.getMusicDest(ctx);
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(cutoff, time);
-    filter.Q.value = 0.7;
-
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.0001, time);
-    gain.gain.linearRampToValueAtTime(volume, time + Math.min(0.45, duration * 0.28));
-    gain.gain.setValueAtTime(volume * 0.9, time + duration * 0.74);
-    gain.gain.exponentialRampToValueAtTime(0.0001, time + duration + 0.12);
-
-    filter.connect(gain);
-    gain.connect(dest);
-
-    for (const m of midiNotes) {
-      const osc = ctx.createOscillator();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(midiToHz(m), time);
-      osc.detune.setValueAtTime((m % 2 === 0 ? -4 : 4), time);
-      osc.connect(filter);
-      osc.start(time);
-      osc.stop(time + duration + 0.16);
-    }
-  }
-
-  private playMusicHarp(
-    ctx: AudioContext,
-    midi: number,
-    time: number,
-    duration: number,
-    volume: number
-  ): void {
-    const dest = this.getMusicDest(ctx);
-    const freq = midiToHz(midi);
-
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(Math.min(3200, freq * 5), time);
-    filter.frequency.exponentialRampToValueAtTime(Math.max(420, freq * 1.4), time + duration);
-
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.0001, time);
-    gain.gain.linearRampToValueAtTime(volume, time + 0.008);
-    gain.gain.exponentialRampToValueAtTime(0.0001, time + duration);
-
-    const osc = ctx.createOscillator();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(freq, time);
-
-    const shimmer = ctx.createOscillator();
-    shimmer.type = 'sine';
-    shimmer.frequency.setValueAtTime(freq * 2, time);
-    const shGain = ctx.createGain();
-    shGain.gain.value = 0.22;
-
-    osc.connect(filter);
-    shimmer.connect(shGain);
-    shGain.connect(filter);
-    filter.connect(gain);
-    gain.connect(dest);
-
-    osc.start(time);
-    shimmer.start(time);
-    osc.stop(time + duration + 0.04);
-    shimmer.stop(time + duration + 0.04);
-  }
-
-  private playMusicFlute(
-    ctx: AudioContext,
-    midi: number,
-    time: number,
-    duration: number,
-    volume: number
-  ): void {
-    const dest = this.getMusicDest(ctx);
-    const freq = midiToHz(midi);
-
-    const osc = ctx.createOscillator();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(freq, time);
-
-    // Subtle medieval vibrato
-    const lfo = ctx.createOscillator();
-    lfo.type = 'sine';
-    lfo.frequency.value = 5.2;
-    const lfoGain = ctx.createGain();
-    lfoGain.gain.value = freq * 0.006;
-    lfo.connect(lfoGain);
-    lfoGain.connect(osc.frequency);
-
-    const harmonic = ctx.createOscillator();
-    harmonic.type = 'triangle';
-    harmonic.frequency.setValueAtTime(freq, time);
-    const hGain = ctx.createGain();
-    hGain.gain.value = 0.25;
-
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.0001, time);
-    gain.gain.linearRampToValueAtTime(volume, time + Math.min(0.075, duration * 0.25));
-    gain.gain.setValueAtTime(volume * 0.85, time + duration * 0.72);
-    gain.gain.exponentialRampToValueAtTime(0.0001, time + duration + 0.05);
-
-    osc.connect(gain);
-    harmonic.connect(hGain);
-    hGain.connect(gain);
-    gain.connect(dest);
-
-    osc.start(time);
-    harmonic.start(time);
-    lfo.start(time);
-    osc.stop(time + duration + 0.08);
-    harmonic.stop(time + duration + 0.08);
-    lfo.stop(time + duration + 0.08);
-  }
-
-  private playMusicBass(
-    ctx: AudioContext,
-    midi: number,
-    time: number,
-    duration: number,
-    volume: number,
-    punchy = false
-  ): void {
-    const dest = this.getMusicDest(ctx);
-    const freq = midiToHz(midi);
-
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(punchy ? 520 : 280, time);
-    filter.frequency.exponentialRampToValueAtTime(160, time + duration);
-
-    const osc = ctx.createOscillator();
-    osc.type = punchy ? 'sawtooth' : 'triangle';
-    osc.frequency.setValueAtTime(freq, time);
-
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.0001, time);
-    gain.gain.linearRampToValueAtTime(volume, time + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.0001, time + duration);
-
-    osc.connect(filter);
-    filter.connect(gain);
-    gain.connect(dest);
-
-    osc.start(time);
-    osc.stop(time + duration + 0.04);
-  }
-
-  private playMusicBrassLead(
-    ctx: AudioContext,
-    midi: number,
-    time: number,
-    duration: number,
-    volume: number
-  ): void {
-    const dest = this.getMusicDest(ctx);
-    const freq = midiToHz(midi);
-
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(Math.max(420, freq * 1.5), time);
-    filter.frequency.exponentialRampToValueAtTime(2100, time + Math.min(0.09, duration * 0.3));
-    filter.frequency.exponentialRampToValueAtTime(980, time + duration);
-    filter.Q.value = 1.4;
-
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.0001, time);
-    gain.gain.linearRampToValueAtTime(volume, time + 0.024);
-    gain.gain.setValueAtTime(volume * 0.85, time + duration * 0.72);
-    gain.gain.exponentialRampToValueAtTime(0.0001, time + duration + 0.03);
-
-    filter.connect(gain);
-    gain.connect(dest);
-
-    for (const detune of [-5, 5]) {
-      const osc = ctx.createOscillator();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(freq, time);
-      osc.detune.setValueAtTime(detune, time);
-      osc.connect(filter);
-      osc.start(time);
-      osc.stop(time + duration + 0.05);
-    }
-  }
-
-  private playMusicDrum(
-    ctx: AudioContext,
-    kind: 'kick' | 'snare' | 'hat' | 'tom' | 'bodhran',
-    time: number,
-    volume: number
-  ): void {
-    const dest = this.getMusicDest(ctx);
-
-    if (kind === 'kick' || kind === 'tom' || kind === 'bodhran') {
-      const osc = ctx.createOscillator();
-      osc.type = 'sine';
-      const startF = kind === 'kick' ? 128 : kind === 'tom' ? 165 : 108;
-      const endF = kind === 'kick' ? 42 : kind === 'tom' ? 76 : 58;
-      const dur = kind === 'bodhran' ? 0.22 : 0.19;
-      osc.frequency.setValueAtTime(startF, time);
-      osc.frequency.exponentialRampToValueAtTime(endF, time + dur);
-
-      const gain = ctx.createGain();
-      gain.gain.setValueAtTime(0.0001, time);
-      gain.gain.linearRampToValueAtTime(volume, time + 0.006);
-      gain.gain.exponentialRampToValueAtTime(0.0001, time + dur);
-
-      osc.connect(gain);
-      gain.connect(dest);
-      osc.start(time);
-      osc.stop(time + dur + 0.03);
-      return;
-    }
-
-    const src = ctx.createBufferSource();
-    src.buffer = this.getNoiseBuffer(ctx);
-    const filter = ctx.createBiquadFilter();
-    filter.type = kind === 'hat' ? 'highpass' : 'bandpass';
-    filter.frequency.setValueAtTime(kind === 'hat' ? 6200 : 1850, time);
-    filter.Q.value = kind === 'hat' ? 0.8 : 1.1;
-
-    const dur = kind === 'hat' ? 0.055 : 0.14;
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.0001, time);
-    gain.gain.linearRampToValueAtTime(volume, time + 0.005);
-    gain.gain.exponentialRampToValueAtTime(0.0001, time + dur);
-
-    src.connect(filter);
-    filter.connect(gain);
-    gain.connect(dest);
-    src.start(time);
-    src.stop(time + dur + 0.02);
-  }
-
-  private schedulePrepStep(
-    ctx: AudioContext,
-    step: number,
-    time: number,
-    eighthSec: number
-  ): void {
-    const bar = Math.floor(step / 8);
-    const beatInBar = step % 8;
-    const chord = PREP_BAR_CHORDS[bar];
-
-    // Lush strings pad swell on every bar downbeat
-    if (beatInBar === 0) {
-      this.playMusicPad(ctx, chord.pad, time, eighthSec * 8.1, 0.032, 760);
-    }
-
-    // Warm cello / bass pulse on beat 1 and beat 3
-    if (beatInBar === 0 || beatInBar === 4) {
-      this.playMusicBass(ctx, chord.bass, time, eighthSec * 3.7, beatInBar === 0 ? 0.11 : 0.075, false);
-    }
-
-    // Plucked medieval harp arpeggio
-    const arpNote = chord.arp[beatInBar];
-    const arpVol = beatInBar === 0 ? 0.075 : beatInBar % 2 === 0 ? 0.058 : 0.042;
-    this.playMusicHarp(ctx, arpNote, time, eighthSec * 2.4, arpVol);
-
-    // Haunting Celtic flute melody
-    const mel = PREP_MELODY[step];
-    if (mel) {
-      this.playMusicFlute(ctx, mel.note, time, eighthSec * mel.len * 0.94, 0.068);
-    }
-
-    // Gentle tavern frame-drum pulse in the second half (bars 5-8)
-    if (bar >= 4) {
-      if (beatInBar === 0 || beatInBar === 5) {
-        this.playMusicDrum(ctx, 'bodhran', time, beatInBar === 0 ? 0.08 : 0.05);
+      if (settled && this.fadeTimer !== null) {
+        clearInterval(this.fadeTimer);
+        this.fadeTimer = null;
       }
-      if (beatInBar === 2 || beatInBar === 6) {
-        this.playMusicDrum(ctx, 'hat', time, 0.015);
-      }
-    }
+    }, stepMs);
   }
 
-  private scheduleBattleStep(
-    ctx: AudioContext,
-    step: number,
-    time: number,
-    eighthSec: number
-  ): void {
-    const bar = Math.floor(step / 8);
-    const beatInBar = step % 8;
-    const chord = BATTLE_BAR_CHORDS[bar];
-
-    // Dark choir / power chord foundation every bar
-    if (beatInBar === 0) {
-      this.playMusicPad(ctx, chord.pad, time, eighthSec * 8.0, 0.036, 980);
+  private fadeOutAllMusic(): void {
+    if (this.fadeTimer !== null) {
+      clearInterval(this.fadeTimer);
+      this.fadeTimer = null;
     }
+    const elements = this.getAllMusicElements();
+    if (elements.length === 0) return;
 
-    // Driving staccato strings ostinato on every eighth note
-    const ostNote = chord.ostinato[beatInBar];
-    const ostVol = beatInBar === 0 || beatInBar === 4 ? 0.082 : 0.055;
-    this.playMusicBass(ctx, ostNote, time, eighthSec * 0.85, ostVol, true);
-
-    // Sub-bass downbeat weight
-    if (beatInBar === 0 || beatInBar === 3 || beatInBar === 6) {
-      this.playMusicBass(ctx, chord.bass, time, eighthSec * 1.4, 0.13, false);
-    }
-
-    // Driving Arena War Drums & Timpani
-    if (beatInBar === 0 || beatInBar === 3 || beatInBar === 5) {
-      this.playMusicDrum(ctx, 'kick', time, beatInBar === 0 ? 0.22 : 0.16);
-    }
-    if (beatInBar === 2 || beatInBar === 6) {
-      this.playMusicDrum(ctx, 'snare', time, 0.078);
-    }
-    this.playMusicDrum(ctx, 'hat', time, beatInBar % 2 === 0 ? 0.032 : 0.018);
-
-    // Dramatic tom-drum fills at the end of bar 4 & bar 8
-    if ((bar === 3 || bar === 7) && beatInBar >= 5) {
-      this.playMusicDrum(ctx, 'tom', time, 0.14 + (beatInBar - 5) * 0.02);
-    }
-
-    // Bold Heroic Brass Melody
-    const mel = BATTLE_MELODY[step];
-    if (mel) {
-      this.playMusicBrassLead(
-        ctx,
-        mel.note,
-        time,
-        eighthSec * mel.len * 0.92,
-        mel.accent ? 0.072 : 0.054
-      );
-      // Octave horn reinforcement on accented climax notes in bars 5-8
-      if (bar >= 4 && mel.accent) {
-        this.playMusicBrassLead(ctx, mel.note - 12, time, eighthSec * mel.len * 0.9, 0.036);
+    const delta = 0.05;
+    this.fadeTimer = setInterval(() => {
+      let allSilent = true;
+      for (const el of elements) {
+        if (el.volume > delta) {
+          allSilent = false;
+          el.volume = Math.max(0, el.volume - delta);
+        } else {
+          el.volume = 0;
+          if (!el.paused) el.pause();
+        }
       }
-    }
+      if (allSilent && this.fadeTimer !== null) {
+        clearInterval(this.fadeTimer);
+        this.fadeTimer = null;
+      }
+    }, 30);
   }
 
   // ==================== SFX ENGINE ====================
@@ -911,6 +564,173 @@ class SoundEngine {
     this.playBrass(233.08, 0.4, 0.05, 0.32, 820);
     this.playBrass(196.0, 0.72, 0.055, 0.62, 700);
     this.playBell(146.83, 0.9, 0.045, 0.62);
+  }
+
+  /** Crisp 3-card staggered paper flip & arcane shimmer when a new hand deals in */
+  public cardDeal(): void {
+    [0, 0.085, 0.17].forEach((offset, idx) => {
+      // Soft parchment swoosh
+      this.playNoise(0.09, 0.036, offset, 2600 + idx * 450, 'bandpass');
+      // Subtle crisp snap tick
+      this.playDrum(240 + idx * 35, 110, 0.055, 0.045, offset + 0.02);
+      // Warm ascending bell overtone
+      this.playBell(523.25 * (1 + idx * 0.125), 0.22, 0.022, offset + 0.035);
+    });
+  }
+
+  /** Subtle tactile card edge tick on hover */
+  public cardHover(): void {
+    this.playNoise(0.035, 0.015, 0, 3400, 'highpass');
+    this.playBell(880, 0.08, 0.012, 0);
+  }
+
+  /** Crisp paper lift + subtle stacked-card riffle when picking up a card */
+  public cardPickup(stackCount = 1): void {
+    const layers = Math.max(1, Math.min(4, stackCount));
+    this.playNoise(0.055, 0.028, 0, 2900, 'bandpass');
+    this.playTone(320, 480, 0.065, 'triangle', 0.032, 0, 0.005);
+    for (let i = 1; i < layers; i++) {
+      this.playNoise(0.03, 0.018, i * 0.026, 3300 + i * 350, 'highpass');
+      this.playBell(660 + i * 110, 0.08, 0.014, i * 0.026);
+    }
+  }
+
+  /** Weighty tabletop card slap + cascading stacked-card riffle on placement or swap */
+  public cardPlace(stackCount = 1): void {
+    const layers = Math.max(1, Math.min(4, stackCount));
+    // Tactile card-on-mat thump
+    this.playDrum(195, 68, 0.11, 0.095, 0);
+    this.playNoise(0.065, 0.048, 0, 1900, 'bandpass');
+    if (layers === 1) {
+      this.playBell(587.33, 0.2, 0.032, 0.018);
+      return;
+    }
+    // Satisfying multi-card stack riffle collapse!
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    for (let i = 0; i < layers; i++) {
+      const t = i * 0.032;
+      this.playNoise(0.04, 0.03, t, 2500 + i * 480, 'bandpass');
+      this.playDrum(230 + i * 28, 95, 0.055, 0.05, t + 0.008);
+      this.playBell(notes[i] ?? 1046.5, 0.24, 0.036, t + 0.015);
+    }
+  }
+
+  /** Rich golden stack-up chime + layered card slap when a stack upgrades (x2, x3, x4 / R2, R3) */
+  public cardStackUpgrade(newStack = 2): void {
+    const layers = Math.max(2, Math.min(4, newStack));
+    this.playDrum(165, 56, 0.16, 0.12, 0);
+    const chord = [587.33, 739.99, 880.0, 1174.66];
+    for (let i = 0; i < layers; i++) {
+      const t = i * 0.045;
+      this.playNoise(0.055, 0.038, t, 2800 + i * 500, 'bandpass');
+      this.playBell(chord[i] ?? 1174.66, 0.38, 0.048, t + 0.01);
+    }
+    this.playNoise(0.22, 0.025, 0.1, 5200, 'highpass');
+  }
+
+  /** Rich dark-fantasy card lock-in snap + shimmering chord on pick */
+  public cardSelect(isHighlight = false): void {
+    // Crisp card slap / snap
+    this.playNoise(0.08, 0.05, 0, 2100, 'bandpass');
+    this.playDrum(210, 72, 0.12, 0.09, 0);
+    // Satisfying arcane lock chime
+    this.playBell(587.33, 0.34, 0.048, 0.03);
+    this.playBell(880.0, 0.42, 0.042, 0.08);
+    if (isHighlight) {
+      this.playBell(1174.66, 0.55, 0.045, 0.14);
+      this.playNoise(0.24, 0.025, 0.08, 5200, 'highpass');
+    }
+  }
+
+  /** Crisp tabletop ivory dice rattle & settle clacks */
+  public diceRoll(): void {
+    const clacks = [0, 0.07, 0.15, 0.24, 0.36, 0.5];
+    clacks.forEach((delay, idx) => {
+      const freq = 1350 + (idx % 3) * 320 + idx * 55;
+      this.playNoise(0.032, 0.038 - idx * 0.003, delay, freq, 'bandpass');
+      this.playTone(420 + idx * 45, 220, 0.04, 'triangle', 0.028, delay, 0.003);
+    });
+  }
+
+  /** Sharp brass/bell glint when Initiative First Strike is awarded */
+  public initiativeWin(): void {
+    this.playDrum(180, 74, 0.14, 0.085, 0);
+    this.playBell(659.25, 0.28, 0.045, 0.02);
+    this.playBell(987.77, 0.42, 0.052, 0.09);
+  }
+
+  /** Cinematic war-horn & golden crest chime when entering a new round */
+  public roundTransition(): void {
+    this.playDrum(128, 46, 0.34, 0.12, 0);
+    this.playNoise(0.22, 0.035, 0.05, 1600, 'bandpass');
+    this.playBell(440.0, 0.52, 0.04, 0.08);
+    this.playBell(554.37, 0.56, 0.04, 0.16);
+    this.playBell(659.25, 0.72, 0.048, 0.24);
+  }
+
+  /** Crisp tailored gate-wipe audio cues for Prep, Fight, 1v1 Duel, Spoils, and Stations */
+  public screenTransition(kind: 'round' | 'duel' | 'prep' | 'fight' | 'spoils' | 'station'): void {
+    if (kind === 'round') {
+      this.roundTransition();
+      return;
+    }
+    if (kind === 'duel') {
+      // Heavy arena drums + steel clash + brass fanfare
+      this.playDrum(118, 42, 0.36, 0.15, 0);
+      this.playNoise(0.18, 0.06, 0.04, 3400, 'highpass');
+      this.playBrass(293.66, 0.42, 0.055, 0.06, 2100);
+      this.playBrass(440.0, 0.52, 0.06, 0.14, 2400);
+      this.playBell(880.0, 0.55, 0.045, 0.18);
+      return;
+    }
+    if (kind === 'fight') {
+      // Sharp blade unsheathe + war drum hit
+      this.playDrum(140, 52, 0.24, 0.12, 0);
+      this.playNoise(0.16, 0.055, 0.02, 3200, 'bandpass');
+      this.playBrass(261.63, 0.28, 0.045, 0.05, 1900);
+      return;
+    }
+    if (kind === 'prep') {
+      // Crisp war-table scroll snap + tactical chime
+      this.playNoise(0.12, 0.04, 0, 2200, 'bandpass');
+      this.playDrum(185, 76, 0.12, 0.07, 0.02);
+      this.playBell(523.25, 0.28, 0.036, 0.05);
+      this.playBell(659.25, 0.32, 0.036, 0.11);
+      return;
+    }
+    if (kind === 'spoils') {
+      // Vault chest unlatch + golden shimmer
+      this.playDrum(160, 68, 0.14, 0.08, 0);
+      this.playBell(587.33, 0.3, 0.042, 0.04);
+      this.playBell(880.0, 0.38, 0.045, 0.1);
+      this.playNoise(0.2, 0.025, 0.08, 5200, 'highpass');
+      return;
+    }
+    // station (shop / forge / scrap / gamble)
+    this.playNoise(0.1, 0.032, 0, 2600, 'bandpass');
+    this.playBell(587.33, 0.26, 0.038, 0.03);
+    this.playBell(783.99, 0.3, 0.036, 0.09);
+  }
+
+  /** Crystalline vault-claim chord scaled by relic rarity (common → legendary) */
+  public relicClaim(rarity: string = 'rare'): void {
+    this.playDrum(170, 62, 0.15, 0.095, 0);
+    const r = rarity.toLowerCase();
+    const notes =
+      r === 'legendary'
+        ? [523.25, 659.25, 783.99, 1046.5, 1318.51]
+        : r === 'epic'
+          ? [523.25, 659.25, 880.0, 1174.66]
+          : r === 'rare'
+            ? [523.25, 659.25, 783.99]
+            : [440.0, 587.33];
+    notes.forEach((freq, idx) => {
+      this.playBell(freq, 0.36 + idx * 0.06, 0.048, 0.02 + idx * 0.055);
+    });
+    if (r === 'legendary' || r === 'epic') {
+      this.playBrass(261.63, 0.45, 0.042, 0.04, 2200);
+      this.playNoise(0.32, 0.032, 0.1, 5600, 'highpass');
+    }
   }
 }
 

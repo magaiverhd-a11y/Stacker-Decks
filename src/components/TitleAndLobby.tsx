@@ -1,24 +1,62 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Bot,
   Check,
   Copy,
   Crown,
-  Flame,
+  DoorOpen,
+  Gem,
+  Layers,
+  Palette,
   Plus,
   RefreshCw,
+  RotateCw,
+  Search,
+  Swords,
   Trash2,
+  Trophy,
+  Unlock,
   Users,
-  Zap,
 } from 'lucide-react';
-import { CLASS_ACCENT } from '../client/assets';
+import { CLASS_ACCENT, getHeroPortrait, getHeroPortraitImgStyle } from '../client/assets';
+import { useHeroArtStyle } from '../client/heroArtStyle';
 import { useLayoutMode } from '../client/layoutMode';
+import {
+  getExcludedDeckKeysForHero,
+  getHeroLevelProgress,
+  useMetaProfile,
+} from '../client/metaProfile';
 import { soundFx } from '../client/sound';
-import { BUILD_PATH_META, HERO_CLASSES, HERO_CLASS_LIST } from '../shared/gameData';
-import { HeroClassId, RoomState, RoomSummaryInfo, SkillTree } from '../shared/gameTypes';
+import {
+  BUILD_PATH_META,
+  CLASS_STARTING_PATH,
+  getCritEveryN,
+  HERO_CLASSES,
+  HERO_CLASS_LIST,
+} from '../shared/gameData';
+import {
+  HeroClassId,
+  PrepSkillId,
+  RoomState,
+  RoomSummaryInfo,
+  SkillTree,
+  TurnCardId,
+  UltimateChoiceId,
+} from '../shared/gameTypes';
 import { TreeGlyph } from './AffinityIcons';
+import { PathTopBadge } from './CardArtwork';
+import { DeckBasePanel } from './DeckBasePanel';
 import { HeroAvatar } from './HeroAvatar';
 import { HeroShowcaseCanvas } from './HeroShowcaseCanvas';
+import { MetaHubMockup } from './MetaHubMockup';
+import { SkinStorePanel } from './SkinStorePanel';
+
+export interface StarterLoadoutSelection {
+  prepSkillId: PrepSkillId;
+  ultimateId: UltimateChoiceId;
+  starterCardId: TurnCardId;
+  deckBaseExcludedKeys?: string[];
+}
 
 interface TitleAndLobbyProps {
   connected: boolean;
@@ -30,11 +68,23 @@ interface TitleAndLobbyProps {
     playerName: string,
     classId: HeroClassId,
     maxPlayers: number,
-    quickSoloBots: boolean
+    quickSoloBots: boolean,
+    loadout?: Partial<StarterLoadoutSelection>
   ) => void;
-  onJoinRoom: (code: string, playerName: string, classId: HeroClassId) => void;
+  onQuickmatch: (
+    playerName: string,
+    classId: HeroClassId,
+    maxPlayers: number,
+    loadout?: Partial<StarterLoadoutSelection>
+  ) => void;
+  onJoinRoom: (
+    code: string,
+    playerName: string,
+    classId: HeroClassId,
+    loadout?: Partial<StarterLoadoutSelection>
+  ) => void;
   onRefreshRooms: () => void;
-  onSelectClass: (classId: HeroClassId) => void;
+  onSelectClass: (classId: HeroClassId, loadout?: Partial<StarterLoadoutSelection>) => void;
   onAddBot: () => void;
   onRemoveBot: (botId?: string) => void;
   onSetMaxPlayers: (maxPlayers: number) => void;
@@ -43,11 +93,11 @@ interface TitleAndLobbyProps {
 }
 
 const RECOMMENDED_TREES: Record<HeroClassId, SkillTree[]> = {
-  vanguard: ['Juggernaut', 'Artificer', 'Executioner'],
-  shadowblade: ['Flurry', 'Executioner', 'Occultist'],
-  pyromancer: ['Executioner', 'Artificer', 'Occultist'],
-  warden: ['Beastmaster', 'Flurry', 'Juggernaut'],
-  necromancer: ['Occultist', 'Beastmaster', 'Juggernaut'],
+  vanguard: ['Warrior', 'Wizard', 'Thief'],
+  shadowblade: ['Thief', 'Necromancer', 'Ranger'],
+  pyromancer: ['Wizard', 'Thief', 'Necromancer'],
+  warden: ['Ranger', 'Warrior', 'Wizard'],
+  necromancer: ['Necromancer', 'Ranger', 'Warrior'],
 };
 
 const CLASS_CARD_STYLE: Record<
@@ -86,12 +136,11 @@ const CLASS_CARD_STYLE: Record<
   },
 };
 
-// Reference ceilings across all 5 hero classes for crisp visual stat bar comparison
 const STAT_MAX = {
-  maxHp: 185,
+  maxHp: 190,
   atk: 26,
   def: 12,
-  spd: 1.25,
+  spd: 2,
 };
 
 function StatMeterRow({
@@ -106,12 +155,12 @@ function StatMeterRow({
   barColor: string;
 }) {
   return (
-    <div className="space-y-1">
-      <div className="flex items-center justify-between text-[11px] font-mono tabular-nums">
+    <div className="space-y-0.5">
+      <div className="flex items-center justify-between text-[10px] font-mono tabular-nums">
         <span className="text-slate-400">{label}</span>
         <span className="text-slate-100 font-semibold">{valueText}</span>
       </div>
-      <div className="h-1.5 rounded-full bg-[#090D13] border border-white/6 overflow-hidden">
+      <div className="h-1 rounded-full bg-[#090D13] border border-white/6 overflow-hidden">
         <div
           className={`h-full rounded-full transition-all duration-300 ${barColor}`}
           style={{ width: `${Math.max(12, Math.min(100, pct))}%` }}
@@ -128,6 +177,7 @@ export function TitleAndLobby({
   openRooms,
   initialJoinCode = '',
   onCreateRoom,
+  onQuickmatch,
   onJoinRoom,
   onRefreshRooms,
   onSelectClass,
@@ -138,6 +188,16 @@ export function TitleAndLobby({
   onLeaveRoom,
 }: TitleAndLobbyProps) {
   const { isPhone } = useLayoutMode();
+  const meta = useMetaProfile();
+  const {
+    heroArtStyle,
+    skinIndex,
+    skinCount,
+    ownedSkinCount,
+    skinLabel,
+    skinAccentClass,
+    toggleHeroArtStyle,
+  } = useHeroArtStyle();
   const [playerName, setPlayerName] = useState(
     () => sessionStorage.getItem('crownfall_player_name') || 'Commander'
   );
@@ -146,8 +206,22 @@ export function TitleAndLobby({
   );
   const [matchSize, setMatchSize] = useState<number>(6);
   const [joinCode, setJoinCode] = useState(initialJoinCode);
+  const [showRoomPanel, setShowRoomPanel] = useState(Boolean(initialJoinCode));
   const [copied, setCopied] = useState(false);
-  const [ultPreviewCount, setUltPreviewCount] = useState(0);
+  const [flippedClassId, setFlippedClassId] = useState<HeroClassId | null>(null);
+  const [titleHubTab, setTitleHubTab] = useState<'play' | 'deck' | 'store' | 'ranked'>('play');
+
+  const getDeckLoadoutFor = (classId: HeroClassId): Partial<StarterLoadoutSelection> => ({
+    deckBaseExcludedKeys: getExcludedDeckKeysForHero(classId),
+  });
+
+  const meInLobby =
+    room && room.phase === 'LOBBY' ? room.players.find((p) => p.id === playerId) : undefined;
+
+  useEffect(() => {
+    if (!meInLobby) return;
+    setSelectedClass(meInLobby.classId);
+  }, [meInLobby?.classId]);
 
   const handleCopyCode = (code: string) => {
     const shareUrl = `${window.location.origin}${window.location.pathname}?room=${code}`;
@@ -158,181 +232,304 @@ export function TitleAndLobby({
 
   function handleSelectHero(classId: HeroClassId, notifyRoom = false) {
     soundFx.heroSelect(classId);
+    setSelectedClass(classId);
+    setFlippedClassId((prev) => (prev === classId ? null : classId));
     if (notifyRoom) {
-      onSelectClass(classId);
-    } else {
-      setSelectedClass(classId);
+      onSelectClass(classId, getDeckLoadoutFor(classId));
     }
   }
 
   function renderChampionStageAndPicker(activeClassId: HeroClassId, notifyRoom = false) {
     const activeCls = HERO_CLASSES[activeClassId];
-    const recTrees = RECOMMENDED_TREES[activeClassId];
-    const activeStyle = CLASS_CARD_STYLE[activeClassId];
+    const activeHeroLv = getHeroLevelProgress(meta.heroes[activeClassId]?.exp ?? 0);
 
     return (
       <div className="space-y-3">
-        {/* TOP: Live Animated Dark-Fantasy Pixel-Art Hero Stage with Interactive Combat Dummy */}
+        {/* Skin & Meta Progress Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs text-slate-400 font-mono tabular-nums">
+            <span>
+              Skin <strong className="text-slate-100">S{skinIndex}</strong> ·{' '}
+              <strong className="text-slate-200 font-sans">{skinLabel}</strong>
+            </span>
+            <span className="text-slate-600">·</span>
+            <span className="text-amber-300 font-bold">
+              {activeCls.name} Lv.{activeHeroLv.level}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {ownedSkinCount > 1 && (
+              <button
+                type="button"
+                onClick={() => {
+                  toggleHeroArtStyle();
+                  soundFx.cardHover();
+                }}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[34px] rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${skinAccentClass}`}
+              >
+                <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  Switch ({ownedSkinCount}/{skinCount})
+                </span>
+              </button>
+            )}
+            {!notifyRoom && (
+              <button
+                type="button"
+                onClick={() => {
+                  soundFx.cardHover();
+                  setTitleHubTab('store');
+                }}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[34px] rounded-lg bg-[#161C28] hover:bg-[#20293B] border border-amber-400/40 text-xs font-semibold text-amber-200 transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums"
+              >
+                <Gem className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span>{meta.fragments}F · Skins</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Live Animated Dark-Fantasy Hero Stage */}
         <HeroShowcaseCanvas
           classId={activeClassId}
           heroName={activeCls.name}
           role={activeCls.role}
           ultimateName={activeCls.ultimateName}
           compact={isPhone}
-          externalUltTrigger={ultPreviewCount}
         />
 
-        {/* BELOW STAGE: 5-Champion Roster Selector */}
+        {/* 5 Dark-Fantasy Champion Cards: 3 per line on phone, Picture + Explanation on Front, 1-Click Flip for Stats & Info */}
         <div
-          className={`grid gap-2 ${
-            isPhone ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5'
+          className={`grid items-stretch ${
+            isPhone ? 'grid-cols-3 gap-1.5' : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5'
           }`}
         >
           {HERO_CLASS_LIST.map((cls) => {
             const active = activeClassId === cls.id;
+            const isFlipped = flippedClassId === cls.id;
             const cStyle = CLASS_CARD_STYLE[cls.id];
+            const startPath = CLASS_STARTING_PATH[cls.id];
+            const recTrees = RECOMMENDED_TREES[cls.id];
+
             return (
-              <button
+              <div
                 key={cls.id}
-                type="button"
-                onClick={() => handleSelectHero(cls.id, notifyRoom)}
-                className={`group text-left p-2.5 min-h-[68px] rounded-xl border transition-all duration-150 sm:hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 flex items-center gap-2.5 ${
-                  active
-                    ? `${cStyle.activeBg} ${cStyle.activeBorder}`
-                    : 'bg-[#141923] border-white/10 hover:border-white/25 hover:bg-[#192030]'
+                className={`card-flip-scene ${
+                  isPhone ? 'min-h-[196px]' : 'min-h-[258px] sm:min-h-[272px]'
                 }`}
               >
-                <HeroAvatar classId={cls.id} name={cls.name} size="sm" />
-                <div className="min-w-0 flex-1">
-                  <div className="font-display text-xs sm:text-sm font-bold text-slate-50 truncate leading-tight">
-                    {cls.name}
-                  </div>
-                  <div className={`text-[10px] font-semibold truncate mt-0.5 ${CLASS_ACCENT[cls.id]}`}>
-                    {cls.role}
-                  </div>
-                  <div className="text-[10px] text-slate-400 truncate">
-                    {cStyle.specialty}
-                  </div>
+                <div
+                  className={`card-flip-inner h-full ${isFlipped ? 'is-flipped-back' : ''}`}
+                >
+                  {/* FRONT FACE: Portrait + Short Explanation (Clean, zero stat clutter) */}
+                  <button
+                    type="button"
+                    onClick={() => handleSelectHero(cls.id, notifyRoom)}
+                    aria-label={`${cls.name} — tap to select and flip for stats`}
+                    className={`card-face group w-full h-full text-left rounded-xl border-2 overflow-hidden transition-all duration-150 sm:hover:-translate-y-1 active:scale-[0.985] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 flex flex-col justify-between ${
+                      active
+                        ? `${cStyle.activeBg} ${cStyle.activeBorder}`
+                        : 'bg-[#121722] border-white/10 hover:border-amber-400/45 hover:bg-[#182030]'
+                    }`}
+                  >
+                    {/* Top Portrait + Path Crest */}
+                    <div
+                      className={`relative w-full overflow-hidden bg-[#090C12] shrink-0 ${
+                        isPhone ? 'aspect-[4/3.6]' : 'aspect-[4/3]'
+                      }`}
+                    >
+                      <img
+                        src={getHeroPortrait(cls.id, heroArtStyle)}
+                        alt={`${cls.name} — ${cls.role}`}
+                        referrerPolicy="no-referrer"
+                        style={getHeroPortraitImgStyle(heroArtStyle)}
+                        className="w-full h-full object-cover object-top transition-transform duration-300 group-hover:scale-105"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-[#0D111A] via-[#0D111A]/20 to-[#080B12]/40" />
+                      <div className={`absolute ${isPhone ? 'top-1 left-1' : 'top-2 left-2'}`}>
+                        <PathTopBadge path={startPath} size={isPhone ? 'mini' : 'big'} />
+                      </div>
+                      <span
+                        className={`absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/80 border border-amber-400/35 font-mono font-bold text-amber-300 tabular-nums ${
+                          isPhone ? 'text-[8px]' : 'text-[10px]'
+                        }`}
+                      >
+                        Lv.{getHeroLevelProgress(meta.heroes[cls.id]?.exp ?? 0).level}
+                      </span>
+                      {active && (
+                        <span
+                          className={`absolute inline-flex items-center justify-center rounded-md bg-amber-400 text-slate-950 font-mono font-extrabold uppercase shadow-md ${
+                            isPhone
+                              ? 'top-1 right-1 w-4 h-4'
+                              : 'top-2 right-2 gap-1 px-1.5 py-0.5 text-[9px] tracking-wider'
+                          }`}
+                        >
+                          <Check className="w-2.5 h-2.5 stroke-[3]" />
+                          {!isPhone && 'Picked'}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Name + Short Explanation + Flip Hint */}
+                    <div
+                      className={`flex-1 flex flex-col justify-between min-w-0 ${
+                        isPhone ? 'p-1.5 gap-1' : 'p-2.5 gap-1.5'
+                      }`}
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <h3
+                          className={`font-display font-bold text-slate-50 leading-tight truncate ${
+                            isPhone ? 'text-[11px]' : 'text-sm sm:text-base'
+                          }`}
+                        >
+                          {cls.name}
+                        </h3>
+                        <div
+                          className={`font-semibold truncate ${CLASS_ACCENT[cls.id]} ${
+                            isPhone ? 'text-[9px]' : 'text-[11px]'
+                          }`}
+                        >
+                          {cls.role}
+                        </div>
+                        <p
+                          className={`text-slate-300 leading-snug ${
+                            isPhone ? 'text-[9px] line-clamp-3' : 'text-[11px] line-clamp-3 pt-0.5'
+                          }`}
+                        >
+                          {cls.tagline}
+                        </p>
+                      </div>
+
+                      <div
+                        className={`pt-1 border-t border-white/8 flex items-center justify-between text-slate-400 ${
+                          isPhone ? 'text-[8px]' : 'text-[10px]'
+                        }`}
+                      >
+                        <span className="truncate">{cStyle.specialty}</span>
+                        <RotateCw className="w-2.5 h-2.5 shrink-0 text-amber-300/80 ml-1" />
+                      </div>
+                    </div>
+                  </button>
+
+                  {/* BACK FACE: Full Stats, Unlocked Path, Top Splashes & Combat Profile */}
+                  <button
+                    type="button"
+                    onClick={() => handleSelectHero(cls.id, notifyRoom)}
+                    aria-label={`${cls.name} stats — tap to flip back`}
+                    className={`card-face-back w-full h-full text-left rounded-xl border-2 overflow-hidden cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 flex flex-col justify-between ${
+                      active
+                        ? `${cStyle.activeBg} ${cStyle.activeBorder}`
+                        : 'bg-[#121722] border-amber-400/45'
+                    } ${isPhone ? 'p-1.5 gap-1' : 'p-2.5 sm:p-3 gap-2'}`}
+                  >
+                    {/* Header */}
+                    <div className="flex items-center justify-between gap-1 border-b border-white/10 pb-1">
+                      <div className="min-w-0">
+                        <div
+                          className={`font-display font-bold text-slate-50 truncate leading-tight ${
+                            isPhone ? 'text-[10px]' : 'text-sm'
+                          }`}
+                        >
+                          {cls.name}
+                        </div>
+                        <div
+                          className={`text-slate-400 truncate ${
+                            isPhone ? 'text-[8px]' : 'text-[10px]'
+                          }`}
+                        >
+                          {cStyle.range}
+                        </div>
+                      </div>
+                      <RotateCw className="w-3 h-3 text-amber-300 shrink-0" />
+                    </div>
+
+                    {/* 4 Core Stat Bars */}
+                    <div
+                      className={`grid grid-cols-2 ${
+                        isPhone ? 'gap-x-1.5 gap-y-1' : 'gap-x-2.5 gap-y-1.5'
+                      }`}
+                    >
+                      <StatMeterRow
+                        label="HP"
+                        valueText={`${cls.baseStats.maxHp}`}
+                        pct={(cls.baseStats.maxHp / STAT_MAX.maxHp) * 100}
+                        barColor="bg-emerald-400"
+                      />
+                      <StatMeterRow
+                        label="ATK"
+                        valueText={`${cls.baseStats.atk}`}
+                        pct={(cls.baseStats.atk / STAT_MAX.atk) * 100}
+                        barColor="bg-amber-400"
+                      />
+                      <StatMeterRow
+                        label="ARM"
+                        valueText={`${cls.baseStats.def}`}
+                        pct={(cls.baseStats.def / STAT_MAX.def) * 100}
+                        barColor="bg-sky-400"
+                      />
+                      <StatMeterRow
+                        label="SPD"
+                        valueText={`${cls.baseStats.spd}/t`}
+                        pct={(cls.baseStats.spd / STAT_MAX.spd) * 100}
+                        barColor="bg-purple-400"
+                      />
+                    </div>
+
+                    {/* Secondary Combat Stats */}
+                    <div
+                      className={`pt-1 border-t border-white/8 font-mono tabular-nums text-slate-400 leading-tight ${
+                        isPhone ? 'text-[8px]' : 'text-[10px]'
+                      }`}
+                    >
+                      <span>
+                        ULT <strong className="text-sky-300">+{cls.baseStats.ultRegen}/t</strong>
+                      </span>
+                      <span aria-hidden="true"> · </span>
+                      <span>
+                        Crit{' '}
+                        <strong className="text-amber-300">
+                          1/{getCritEveryN(cls.baseStats.crit)}
+                        </strong>
+                      </span>
+                      {cls.baseStats.lifesteal > 0 && (
+                        <>
+                          <span aria-hidden="true"> · </span>
+                          <span>
+                            Drain{' '}
+                            <strong className="text-emerald-300">+{cls.baseStats.lifesteal}</strong>
+                          </span>
+                        </>
+                      )}
+                    </div>
+
+                    {/* Unlocked Path & Top Splashes */}
+                    <div
+                      className={`pt-1 border-t border-white/8 space-y-0.5 text-slate-400 ${
+                        isPhone ? 'text-[8px]' : 'text-[10px]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-1 text-emerald-300 font-semibold truncate">
+                        <Unlock className="w-2.5 h-2.5 shrink-0" />
+                        <TreeGlyph tree={startPath} size="xs" />
+                        <span className="truncate">{BUILD_PATH_META[startPath].displayName}</span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-1 gap-y-0.5">
+                        {recTrees.slice(1).map((tree) => (
+                          <span
+                            key={tree}
+                            className="inline-flex items-center gap-0.5 text-slate-200 font-medium"
+                          >
+                            <TreeGlyph tree={tree} size="xs" />
+                            <span>{tree === 'Thief' ? 'Assassin' : tree}</span>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  </button>
                 </div>
-              </button>
+              </div>
             );
           })}
-        </div>
-
-        {/* Selected Champion Dossier: Stat Comparison Bars + Signature Ultimate + Build Path Affinities */}
-        <div className="bg-[#141923] border border-white/10 rounded-xl p-3.5 sm:p-4 space-y-3.5">
-          <div className="flex items-start gap-3">
-            <HeroAvatar
-              classId={activeCls.id}
-              name={activeCls.name}
-              size={isPhone ? 'md' : 'lg'}
-            />
-            <div className="min-w-0 flex-1 space-y-1">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h2 className="font-display text-base sm:text-lg font-bold text-slate-50">
-                  {activeCls.name}
-                </h2>
-                <span className="text-xs text-slate-400">
-                  <span className={`font-semibold ${CLASS_ACCENT[activeCls.id]}`}>
-                    {activeCls.role}
-                  </span>
-                  <span aria-hidden="true"> · </span>
-                  <span>{activeStyle.range}</span>
-                </span>
-              </div>
-              <p className="text-xs text-slate-300 leading-relaxed">{activeCls.tagline}</p>
-
-              {/* Recommended Build Paths */}
-              <div className="pt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
-                <span>Best Build Paths:</span>
-                <div className="inline-flex flex-wrap items-center gap-2">
-                  {recTrees.map((tree) => (
-                    <span
-                      key={tree}
-                      title={`${tree}: ${BUILD_PATH_META[tree].shortRole} — Beats ${BUILD_PATH_META[tree].counters.join(' & ')}`}
-                      className="inline-flex items-center gap-1 text-slate-200 font-medium"
-                    >
-                      <TreeGlyph tree={tree} size="xs" />
-                      <span>{tree}</span>
-                    </span>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Comparative Base Stat Bars */}
-          <div
-            className={`grid gap-x-4 gap-y-2 pt-2.5 border-t border-white/8 ${
-              isPhone ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-4'
-            }`}
-          >
-            <StatMeterRow
-              label="HP"
-              valueText={`${activeCls.baseStats.maxHp}`}
-              pct={(activeCls.baseStats.maxHp / STAT_MAX.maxHp) * 100}
-              barColor="bg-emerald-400"
-            />
-            <StatMeterRow
-              label="ATK"
-              valueText={`${activeCls.baseStats.atk}`}
-              pct={(activeCls.baseStats.atk / STAT_MAX.atk) * 100}
-              barColor="bg-amber-400"
-            />
-            <StatMeterRow
-              label="DEF"
-              valueText={`${activeCls.baseStats.def}`}
-              pct={(activeCls.baseStats.def / STAT_MAX.def) * 100}
-              barColor="bg-sky-400"
-            />
-            <StatMeterRow
-              label="SPD"
-              valueText={`${activeCls.baseStats.spd.toFixed(2)}`}
-              pct={(activeCls.baseStats.spd / STAT_MAX.spd) * 100}
-              barColor="bg-violet-400"
-            />
-          </div>
-
-          {/* Secondary Combat Stats + Signature Ultimate with Direct Preview Button */}
-          <div className="pt-2.5 border-t border-white/8 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-slate-400">
-              <span>
-                Crit <strong className="text-amber-300">{activeCls.baseStats.crit}%</strong>
-                {activeCls.baseStats.lifesteal > 0 && (
-                  <>
-                    {' '}· Lifesteal{' '}
-                    <strong className="text-emerald-300">{activeCls.baseStats.lifesteal}%</strong>
-                  </>
-                )}
-              </span>
-              <span>
-                Per Lv: +{activeCls.growthPerLevel.maxHp} HP · +{activeCls.growthPerLevel.atk} ATK · +
-                {activeCls.growthPerLevel.def} DEF
-              </span>
-            </div>
-
-            <div className="p-2.5 rounded-lg bg-[#0D1119] border border-amber-400/25 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-              <div className="flex items-start gap-2.5 min-w-0">
-                <div className="w-7 h-7 rounded-md bg-amber-500/15 border border-amber-400/40 flex items-center justify-center shrink-0 mt-0.5">
-                  <Zap className="w-3.5 h-3.5 text-amber-300" />
-                </div>
-                <div className="min-w-0 text-xs leading-snug">
-                  <div className="font-semibold text-amber-300">
-                    Ultimate · {activeCls.ultimateName}
-                  </div>
-                  <p className="text-slate-300 mt-0.5">{activeCls.ultimateDescription}</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setUltPreviewCount((c) => c + 1)}
-                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-lg bg-amber-500/15 hover:bg-amber-500 hover:text-slate-950 border border-amber-400/40 text-[11px] font-semibold text-amber-300 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Flame className="w-3.5 h-3.5 shrink-0" />
-                Watch Ultimate
-              </button>
-            </div>
-          </div>
         </div>
       </div>
     );
@@ -352,14 +549,13 @@ export function TitleAndLobby({
           isPhone ? 'px-2.5 py-3 pb-8' : 'max-w-[1360px] px-4 sm:px-6 py-5 sm:py-6 space-y-5'
         }`}
       >
-        {/* Compact Lobby Header */}
         <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/10">
           <div className="min-w-0">
             <p className="text-[11px] font-medium text-amber-400">
               Multiplayer Lobby · {room.players.length}/{room.maxPlayers} Fighters
             </p>
             <h1 className="font-display text-lg sm:text-2xl font-bold text-slate-50 leading-tight">
-              Choose Your Champion
+              Choose Your Class
             </h1>
           </div>
 
@@ -387,13 +583,15 @@ export function TitleAndLobby({
           </div>
         </div>
 
-        <div className={`grid gap-4 items-start ${isPhone ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-12'}`}>
-          {/* Hero Showcase + 4-Hero Picker */}
+        <div
+          className={`grid gap-4 items-start ${
+            isPhone ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-12'
+          }`}
+        >
           <section className={isPhone ? '' : 'lg:col-span-8'}>
             {renderChampionStageAndPicker(myClass, true)}
           </section>
 
-          {/* Roster & Host Controls */}
           <section
             className={`bg-[#141923] border border-white/10 rounded-xl p-4 space-y-4 ${
               isPhone ? '' : 'lg:col-span-4'
@@ -494,7 +692,7 @@ export function TitleAndLobby({
 
               {emptySlots > 0 && (
                 <p className="text-[11px] text-slate-400 pt-1">
-                  {emptySlots} open {emptySlots === 1 ? 'seat' : 'seats'} will fill with AI bots when the match begins.
+                  {emptySlots} open {emptySlots === 1 ? 'seat' : 'seats'} fill with AI bots on start.
                 </p>
               )}
             </div>
@@ -505,11 +703,11 @@ export function TitleAndLobby({
                 onClick={onStartMatch}
                 className="w-full py-3 px-5 min-h-[48px] rounded-xl bg-amber-500 hover:bg-amber-400 active:scale-[0.985] text-slate-950 font-semibold text-sm transition-all cursor-pointer whitespace-nowrap shadow-lg shadow-amber-500/15"
               >
-                Start Battle Royale
+                Play Match
               </button>
             ) : (
               <div className="text-center py-3 px-4 rounded-lg bg-[#0E131B] border border-white/8 text-xs sm:text-sm text-slate-300">
-                Waiting for host to start the match...
+                Waiting for host to start...
               </div>
             )}
           </section>
@@ -518,181 +716,331 @@ export function TitleAndLobby({
     );
   }
 
-  // --- IMPROVED TITLE & CHAMPION CHOOSING SCREEN ---
+  // --- TITLE SCREEN: OUT-OF-GAME HUB TABS + MATCH LAUNCH + CHAMPION SELECT ---
   return (
     <div
       className={`mx-auto ${
-        isPhone ? 'px-2.5 py-3 pb-8 space-y-3.5' : 'max-w-[1360px] px-4 sm:px-6 py-4 sm:py-6 space-y-4'
+        isPhone
+          ? 'px-2.5 py-2.5 pb-8 space-y-2.5'
+          : 'max-w-[1360px] px-4 sm:px-6 py-4 sm:py-5 space-y-4'
       }`}
     >
-      {/* Compact Header Strip */}
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <div>
-          <h1
-            className={`font-display font-bold text-slate-50 leading-tight [text-wrap:balance] ${
-              isPhone ? 'text-xl' : 'text-2xl sm:text-3xl'
+      {/* Out-of-Game Hub Navigation Tabs (Play · Deck Base · Skin Store · Ranked) */}
+      <div
+        role="tablist"
+        aria-label="Home hub sections"
+        className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#141923] border border-white/10"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={titleHubTab === 'play'}
+          onClick={() => {
+            soundFx.cardHover();
+            setTitleHubTab('play');
+          }}
+          className={`inline-flex items-center justify-center gap-1 py-2 px-1.5 min-h-[38px] rounded-lg text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+            titleHubTab === 'play'
+              ? 'bg-amber-500 text-slate-950'
+              : 'text-slate-300 hover:text-white'
+          }`}
+        >
+          <Swords className="w-3.5 h-3.5 shrink-0" />
+          <span>Play</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={titleHubTab === 'deck'}
+          onClick={() => {
+            soundFx.cardHover();
+            setTitleHubTab('deck');
+          }}
+          className={`inline-flex items-center justify-center gap-1 py-2 px-1.5 min-h-[38px] rounded-lg text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+            titleHubTab === 'deck'
+              ? 'bg-amber-500 text-slate-950'
+              : 'text-slate-300 hover:text-white'
+          }`}
+        >
+          <Layers className="w-3.5 h-3.5 shrink-0" />
+          <span>{isPhone ? 'Deck' : 'Deck Base'}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={titleHubTab === 'store'}
+          onClick={() => {
+            soundFx.cardHover();
+            setTitleHubTab('store');
+          }}
+          className={`inline-flex items-center justify-center gap-1 py-2 px-1.5 min-h-[38px] rounded-lg text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+            titleHubTab === 'store'
+              ? 'bg-amber-500 text-slate-950'
+              : 'text-slate-300 hover:text-white'
+          }`}
+        >
+          <Palette className="w-3.5 h-3.5 shrink-0" />
+          <span>{isPhone ? 'Skins' : 'Skin Store'}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={titleHubTab === 'ranked'}
+          onClick={() => {
+            soundFx.cardHover();
+            setTitleHubTab('ranked');
+          }}
+          className={`inline-flex items-center justify-center gap-1 py-2 px-1.5 min-h-[38px] rounded-lg text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+            titleHubTab === 'ranked'
+              ? 'bg-amber-500 text-slate-950'
+              : 'text-slate-300 hover:text-white'
+          }`}
+        >
+          <Trophy className="w-3.5 h-3.5 shrink-0" />
+          <span>{isPhone ? 'Ranked' : 'Ranked & Rewards'}</span>
+        </button>
+      </div>
+
+      {titleHubTab === 'deck' ? (
+        <DeckBasePanel selectedClass={selectedClass} onSelectClass={setSelectedClass} />
+      ) : titleHubTab === 'store' ? (
+        <SkinStorePanel selectedClass={selectedClass} onSelectClass={setSelectedClass} />
+      ) : titleHubTab === 'ranked' ? (
+        <MetaHubMockup
+          playerName={playerName}
+          selectedClass={selectedClass}
+          onStartAsyncPreview={() => {
+            setTitleHubTab('play');
+            onCreateRoom(
+              playerName,
+              selectedClass,
+              matchSize,
+              true,
+              getDeckLoadoutFor(selectedClass)
+            );
+          }}
+          onStartRankedPreview={() => {
+            setTitleHubTab('play');
+            onQuickmatch(playerName, selectedClass, matchSize, getDeckLoadoutFor(selectedClass));
+          }}
+          onOpenSkinStore={() => setTitleHubTab('store')}
+          onOpenDeckBase={() => setTitleHubTab('deck')}
+        />
+      ) : (
+        <>
+          {/* TOP BAR: ALL 3 STARTING MATCH BUTTONS IN ONE SINGLE LINE */}
+          <div className="bg-[#141923] border border-white/10 rounded-xl p-3 space-y-3">
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                type="button"
+                disabled={!connected}
+                onClick={() =>
+                  onCreateRoom(
+                    playerName,
+                    selectedClass,
+                    matchSize,
+                    true,
+                    getDeckLoadoutFor(selectedClass)
+                  )
+                }
+                className="inline-flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-2.5 min-h-[46px] rounded-xl bg-amber-500 hover:bg-amber-400 active:scale-[0.985] disabled:opacity-50 text-slate-950 font-bold text-xs sm:text-sm transition-all cursor-pointer whitespace-nowrap shadow-lg shadow-amber-500/15"
+              >
+                <Bot className="w-4 h-4 shrink-0" />
+                <span className="truncate">Play vs Bots</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={!connected}
+                onClick={() =>
+                  onQuickmatch(
+                    playerName,
+                    selectedClass,
+                    matchSize,
+                    getDeckLoadoutFor(selectedClass)
+                  )
+                }
+                className="inline-flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-2.5 min-h-[46px] rounded-xl bg-sky-500/20 hover:bg-sky-500/30 active:scale-[0.985] disabled:opacity-50 text-sky-200 font-bold text-xs sm:text-sm border border-sky-400/40 transition-all cursor-pointer whitespace-nowrap"
+              >
+                <Search className="w-4 h-4 shrink-0 text-sky-300" />
+                <span className="truncate">Search for Opponent</span>
+              </button>
+
+          <button
+            type="button"
+            disabled={!connected}
+            onClick={() => {
+              const next = !showRoomPanel;
+              setShowRoomPanel(next);
+              if (next) onRefreshRooms();
+            }}
+            className={`inline-flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-2.5 min-h-[46px] rounded-xl active:scale-[0.985] disabled:opacity-50 font-semibold text-xs sm:text-sm border transition-all cursor-pointer whitespace-nowrap ${
+              showRoomPanel
+                ? 'bg-amber-500/15 border-amber-400/60 text-amber-200'
+                : 'bg-[#1F2735] hover:bg-[#293345] border-white/12 text-slate-100'
             }`}
           >
-            Choose Your Champion
-          </h1>
-          <p className="text-xs text-slate-400 mt-0.5">
-            6 Rock-Paper-Scissors Build Paths · Relics &amp; Battle Familiars · 1v1 Royale Duels
-          </p>
+            <DoorOpen className="w-4 h-4 shrink-0 text-amber-400" />
+            <span className="truncate">Create / Join Room</span>
+          </button>
         </div>
-        {!isPhone && (
-          <div className="hidden md:flex items-center gap-3 text-xs text-amber-300/90 font-medium">
-            <span>Test Strike or Preview Ultimate directly on the arena dummy</span>
+
+        {/* Compact Hero Name & Arena Size Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-white/8">
+          <div className="flex items-center gap-2 min-w-[200px] flex-1 max-w-xs">
+            <label
+              htmlFor="hero-name-input"
+              className="text-xs font-medium text-slate-400 whitespace-nowrap"
+            >
+              Hero Name
+            </label>
+            <input
+              id="hero-name-input"
+              type="text"
+              maxLength={18}
+              value={playerName}
+              onChange={(e) => setPlayerName(e.target.value)}
+              placeholder="Enter your name"
+              className="flex-1 min-w-0 px-3 py-1.5 min-h-[36px] rounded-lg bg-[#0B0F15] border border-white/12 text-xs sm:text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+            />
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-medium text-slate-400 whitespace-nowrap">Arena Size</span>
+            <div className="flex items-center gap-1 p-0.5 bg-[#0B0F15] rounded-lg border border-white/8">
+              {[4, 6, 8].map((sz) => (
+                <button
+                  key={sz}
+                  type="button"
+                  onClick={() => setMatchSize(sz)}
+                  className={`px-2.5 py-1 min-h-[32px] text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                    matchSize === sz
+                      ? 'bg-amber-500/20 text-amber-300 font-semibold border border-amber-400/40'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {sz}P
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Collapsible Create / Join Room Drawer */}
+        {showRoomPanel && (
+          <div className="pt-3 border-t border-white/10 grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="rounded-lg bg-[#0D1117] border border-white/8 p-3 flex flex-col justify-between gap-2.5">
+              <div>
+                <div className="text-xs font-bold text-slate-100">Host Private or Public Room</div>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Share your 4-letter code with friends or fill empty seats with AI bots.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={!connected}
+                onClick={() =>
+                  onCreateRoom(
+                    playerName,
+                    selectedClass,
+                    matchSize,
+                    false,
+                    getDeckLoadoutFor(selectedClass)
+                  )
+                }
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[40px] rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-bold text-xs transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Users className="w-4 h-4 shrink-0" />
+                Create {matchSize}-Fighter Room
+              </button>
+            </div>
+
+            <div className="rounded-lg bg-[#0D1117] border border-white/8 p-3 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-100">Join by Room Code</span>
+                <button
+                  type="button"
+                  onClick={onRefreshRooms}
+                  className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-slate-100 transition-colors cursor-pointer"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  Refresh
+                </button>
+              </div>
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (joinCode.trim()) {
+                    onJoinRoom(
+                      joinCode,
+                      playerName,
+                      selectedClass,
+                      getDeckLoadoutFor(selectedClass)
+                    );
+                  }
+                }}
+                className="flex items-center gap-2"
+              >
+                <input
+                  type="text"
+                  maxLength={6}
+                  value={joinCode}
+                  onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                  placeholder="Room Code (e.g. K7M4)"
+                  className="flex-1 min-w-0 px-3 py-1.5 min-h-[38px] rounded-lg bg-[#141923] border border-white/12 font-mono text-xs sm:text-sm uppercase tracking-wider text-slate-100 placeholder:text-slate-500 placeholder:normal-case placeholder:tracking-normal focus:outline-none focus:border-amber-400"
+                />
+                <button
+                  type="submit"
+                  disabled={!connected || !joinCode.trim()}
+                  className="px-4 py-1.5 min-h-[38px] rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-slate-950 font-semibold text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  Join
+                </button>
+              </form>
+
+              {openRooms.length > 0 && (
+                <div className="pt-1.5 border-t border-white/8 space-y-1.5 max-h-32 overflow-y-auto">
+                  {openRooms.map((r) => (
+                    <div
+                      key={r.code}
+                      className="flex items-center justify-between gap-2 py-1.5 px-2.5 rounded bg-[#141923] border border-white/6"
+                    >
+                      <div className="min-w-0">
+                        <span className="text-xs font-medium text-slate-100 truncate">
+                          {r.hostName}&apos;s Arena
+                        </span>
+                        <span className="text-[11px] text-slate-400 font-mono tabular-nums ml-2">
+                          {r.code} · {r.playerCount}/{r.maxPlayers}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onJoinRoom(
+                            r.code,
+                            playerName,
+                            selectedClass,
+                            getDeckLoadoutFor(selectedClass)
+                          )
+                        }
+                        className="px-2.5 py-1 rounded bg-[#232D3F] hover:bg-amber-500 hover:text-slate-950 text-[11px] font-semibold text-slate-200 transition-colors cursor-pointer shrink-0"
+                      >
+                        Join
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         )}
       </div>
 
-      {/* Main Split: Animated Champion Stage + Picker | Launch & Multiplayer Controls */}
-      <div className={`grid gap-4 items-start ${isPhone ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-12'}`}>
-        {/* Champion Preview Stage (TOP) & 4-Hero Picker (BELOW) */}
-        <section className={isPhone ? '' : 'lg:col-span-8'}>
+          {/* CHAMPION SELECT STAGE & DOSSIER */}
           {renderChampionStageAndPicker(selectedClass, false)}
-        </section>
-
-        {/* Enter Arena + Join Multiplayer Panel */}
-        <section className={`space-y-3.5 ${isPhone ? '' : 'lg:col-span-4'}`}>
-          {/* Quick Play / Create Room Card */}
-          <div className="bg-[#141923] border border-white/10 rounded-xl p-4 space-y-3.5">
-            <div>
-              <label
-                htmlFor="hero-name-input"
-                className="block text-xs font-medium text-slate-400 mb-1.5"
-              >
-                Hero Display Name
-              </label>
-              <input
-                id="hero-name-input"
-                type="text"
-                maxLength={18}
-                value={playerName}
-                onChange={(e) => setPlayerName(e.target.value)}
-                placeholder="Enter your name"
-                className="w-full px-3.5 py-2.5 min-h-[44px] rounded-lg bg-[#0B0F15] border border-white/12 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
-              />
-            </div>
-
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-slate-400">Arena Size</span>
-              <div className="flex items-center gap-1 p-1 bg-[#0B0F15] rounded-lg border border-white/8">
-                {[4, 6, 8].map((sz) => (
-                  <button
-                    key={sz}
-                    type="button"
-                    onClick={() => setMatchSize(sz)}
-                    className={`px-3 py-1.5 min-h-[36px] text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                      matchSize === sz
-                        ? 'bg-amber-500/20 text-amber-300 font-semibold border border-amber-400/40'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    {sz} Fighters
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="space-y-2 pt-0.5">
-              <button
-                type="button"
-                disabled={!connected}
-                onClick={() => onCreateRoom(playerName, selectedClass, matchSize, true)}
-                className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[48px] rounded-xl bg-amber-500 hover:bg-amber-400 active:scale-[0.985] disabled:opacity-50 text-slate-950 font-bold text-sm transition-all cursor-pointer whitespace-nowrap shadow-lg shadow-amber-500/15"
-              >
-                <Bot className="w-4 h-4 shrink-0" />
-                Play as {HERO_CLASSES[selectedClass].name} vs Bots
-              </button>
-
-              <button
-                type="button"
-                disabled={!connected}
-                onClick={() => onCreateRoom(playerName, selectedClass, matchSize, false)}
-                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl bg-[#1F2735] hover:bg-[#293345] active:scale-[0.985] disabled:opacity-50 text-slate-100 font-semibold text-xs sm:text-sm border border-white/12 transition-all cursor-pointer whitespace-nowrap"
-              >
-                <Users className="w-4 h-4 shrink-0 text-amber-400" />
-                Create Multiplayer Room
-              </button>
-            </div>
-          </div>
-
-          {/* Join Multiplayer Room + Open Lobbies */}
-          <div className="bg-[#141923] border border-white/10 rounded-xl p-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="font-display text-sm sm:text-base font-bold text-slate-100">
-                Join Room
-              </h2>
-              <button
-                type="button"
-                onClick={onRefreshRooms}
-                className="inline-flex items-center gap-1 text-xs text-slate-400 hover:text-slate-100 transition-colors cursor-pointer"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                Refresh
-              </button>
-            </div>
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (joinCode.trim()) {
-                  onJoinRoom(joinCode, playerName, selectedClass);
-                }
-              }}
-              className="flex items-center gap-2"
-            >
-              <input
-                type="text"
-                maxLength={6}
-                value={joinCode}
-                onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-                placeholder="Room Code (e.g. K7M4)"
-                className="flex-1 min-w-0 px-3 py-2 min-h-[44px] rounded-lg bg-[#0B0F15] border border-white/12 font-mono text-sm uppercase tracking-wider text-slate-100 placeholder:text-slate-500 placeholder:normal-case placeholder:tracking-normal focus:outline-none focus:border-amber-400"
-              />
-              <button
-                type="submit"
-                disabled={!connected || !joinCode.trim()}
-                className="px-4 py-2 min-h-[44px] rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-slate-950 font-semibold text-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                Join
-              </button>
-            </form>
-
-            {openRooms.length > 0 ? (
-              <div className="pt-2 border-t border-white/8 space-y-2">
-                {openRooms.map((r) => (
-                  <div
-                    key={r.code}
-                    className="flex items-center justify-between gap-2.5 py-2 px-3 rounded-lg bg-[#0D1117] border border-white/6"
-                  >
-                    <div className="min-w-0">
-                      <div className="text-xs sm:text-sm font-medium text-slate-100 truncate">
-                        {r.hostName}&apos;s Arena
-                      </div>
-                      <div className="text-[11px] text-slate-400 font-mono tabular-nums">
-                        {r.code} · {r.playerCount}/{r.maxPlayers} players
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => onJoinRoom(r.code, playerName, selectedClass)}
-                      className="px-3 py-1.5 min-h-[38px] rounded-md bg-[#1F2735] hover:bg-amber-500 hover:text-slate-950 text-xs font-semibold text-slate-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                    >
-                      Join
-                    </button>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="text-[11px] text-slate-500">
-                No public lobbies open. Launch Play vs Bots or create a room to invite friends.
-              </p>
-            )}
-          </div>
-        </section>
-      </div>
+        </>
+      )}
     </div>
   );
 }

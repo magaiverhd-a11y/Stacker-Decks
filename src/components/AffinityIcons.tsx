@@ -11,12 +11,13 @@ import {
   Sparkles,
   Sun,
   Sword,
-  Zap,
 } from 'lucide-react';
 import {
   ALL_SKILL_TREES,
   BUILD_PATH_META,
+  getPathSynergyTier,
   getTreeAffinityCounts,
+  PATH_SYNERGY_THRESHOLDS,
   SynergyProgressItem,
 } from '../shared/gameData';
 import {
@@ -40,48 +41,40 @@ export const TREE_META: Record<
     pipOff: string;
   }
 > = {
-  Juggernaut: {
-    shortLabel: 'Tank',
+  Warrior: {
+    shortLabel: 'War',
     text: 'text-sky-300',
     bg: 'bg-sky-500/15',
     border: 'border-sky-400/45',
     pipOn: 'bg-sky-400 border-sky-200 shadow-[0_0_6px_rgba(56,189,248,0.75)]',
     pipOff: 'bg-[#0B0F15] border-white/20',
   },
-  Flurry: {
-    shortLabel: 'Speed',
-    text: 'text-yellow-300',
-    bg: 'bg-yellow-500/15',
-    border: 'border-yellow-400/45',
-    pipOn: 'bg-yellow-300 border-yellow-100 shadow-[0_0_6px_rgba(253,224,71,0.75)]',
-    pipOff: 'bg-[#0B0F15] border-white/20',
-  },
-  Executioner: {
-    shortLabel: 'Crit',
+  Thief: {
+    shortLabel: 'Thief',
     text: 'text-rose-300',
     bg: 'bg-rose-500/15',
     border: 'border-rose-400/45',
     pipOn: 'bg-rose-400 border-rose-200 shadow-[0_0_6px_rgba(251,113,133,0.75)]',
     pipOff: 'bg-[#0B0F15] border-white/20',
   },
-  Beastmaster: {
-    shortLabel: 'Pet',
+  Ranger: {
+    shortLabel: 'Rng',
     text: 'text-emerald-300',
     bg: 'bg-emerald-500/15',
     border: 'border-emerald-400/45',
     pipOn: 'bg-emerald-400 border-emerald-200 shadow-[0_0_6px_rgba(52,211,153,0.75)]',
     pipOff: 'bg-[#0B0F15] border-white/20',
   },
-  Artificer: {
-    shortLabel: 'Relic',
+  Wizard: {
+    shortLabel: 'Wiz',
     text: 'text-amber-300',
     bg: 'bg-amber-500/15',
     border: 'border-amber-400/45',
     pipOn: 'bg-amber-400 border-amber-200 shadow-[0_0_6px_rgba(251,191,36,0.75)]',
     pipOff: 'bg-[#0B0F15] border-white/20',
   },
-  Occultist: {
-    shortLabel: 'Drain',
+  Necromancer: {
+    shortLabel: 'Necro',
     text: 'text-purple-300',
     bg: 'bg-purple-500/15',
     border: 'border-purple-400/45',
@@ -92,17 +85,15 @@ export const TREE_META: Record<
 
 export function TreeIcon({ tree, className = 'w-4 h-4' }: { tree: SkillTree; className?: string }) {
   switch (tree) {
-    case 'Juggernaut':
+    case 'Warrior':
       return <Shield className={`${className} text-sky-400 shrink-0`} />;
-    case 'Flurry':
-      return <Zap className={`${className} text-yellow-300 shrink-0`} />;
-    case 'Executioner':
+    case 'Thief':
       return <Crosshair className={`${className} text-rose-400 shrink-0`} />;
-    case 'Beastmaster':
+    case 'Ranger':
       return <PawPrint className={`${className} text-emerald-400 shrink-0`} />;
-    case 'Artificer':
-      return <Gem className={`${className} text-amber-300 shrink-0`} />;
-    case 'Occultist':
+    case 'Wizard':
+      return <Flame className={`${className} text-amber-300 shrink-0`} />;
+    case 'Necromancer':
       return <Skull className={`${className} text-purple-400 shrink-0`} />;
   }
 }
@@ -180,7 +171,7 @@ export function MatchupTag({ matchup }: { matchup: MatchupEvaluation }) {
         title={matchup.detail}
         className="text-[10px] font-semibold text-emerald-300 bg-emerald-950/50 border border-emerald-500/40 px-1.5 py-0.5 rounded whitespace-nowrap shrink-0 tabular-nums"
       >
-        +{matchup.bonusPct}% Edge
+        +{matchup.bonusPct} dmg Edge
       </span>
     );
   }
@@ -190,7 +181,7 @@ export function MatchupTag({ matchup }: { matchup: MatchupEvaluation }) {
         title={matchup.detail}
         className="text-[10px] font-semibold text-rose-300 bg-rose-950/50 border border-rose-500/40 px-1.5 py-0.5 rounded whitespace-nowrap shrink-0 tabular-nums"
       >
-        {matchup.bonusPct}% Risk
+        {matchup.bonusPct} dmg Risk
       </span>
     );
   }
@@ -252,54 +243,79 @@ export function FamiliarThemeIcon({
 
 export function AffinityMeterBar({
   skills,
+  pathCardCounts,
+  unlockedPaths,
   compact = false,
 }: {
   skills: PlayerSkill[];
+  pathCardCounts?: Record<BuildPathId, number>;
+  unlockedPaths?: BuildPathId[];
   compact?: boolean;
 }) {
   const counts = getTreeAffinityCounts(skills);
 
   return (
-    <div className={`grid ${compact ? 'grid-cols-3 gap-1' : 'grid-cols-3 sm:grid-cols-6 gap-1.5'}`}>
+    <div className={`grid ${compact ? 'grid-cols-5 gap-1' : 'grid-cols-2 sm:grid-cols-5 gap-1.5'}`}>
       {ALL_SKILL_TREES.map((tree) => {
         const count = counts[tree];
+        const cardCount = pathCardCounts?.[tree] ?? 0;
+        const owned = unlockedPaths ? unlockedPaths.includes(tree) : count > 0 || cardCount > 0;
+        const tier = getPathSynergyTier(cardCount);
         const meta = TREE_META[tree];
         const pathInfo = BUILD_PATH_META[tree];
-        const maxed = count >= 2;
+        const maxed = tier >= 4 || (!pathCardCounts && count >= 2);
         return (
           <div
             key={tree}
-            title={`${tree} (${pathInfo.shortRole}) — Counters ${pathInfo.counters.join(' & ')} · Weak vs ${pathInfo.weakTo.join(' & ')}`}
+            title={`${pathInfo.displayName} (${pathInfo.shortRole}) — ${cardCount} cards (Tiers at 4/8/16/32) · Counters ${pathInfo.counters.join(' & ')} · Weak vs ${pathInfo.weakTo.join(' & ')}`}
             className={`rounded-lg border px-1.5 py-1.5 transition-colors flex flex-col items-center gap-1 ${
-              maxed
+              maxed || tier >= 2
                 ? `${meta.bg} ${meta.border}`
-                : count === 1
-                  ? 'bg-[#111723] border-white/18'
-                  : 'bg-[#0C1018] border-white/8'
+                : owned
+                  ? 'bg-[#111723] border-white/20'
+                  : 'bg-[#0C1018] border-white/8 opacity-55'
             }`}
           >
             <div className="flex items-center gap-1 max-w-full">
               <TreeIcon tree={tree} className="w-3.5 h-3.5" />
               <span
                 className={`text-[10px] font-semibold truncate ${
-                  count > 0 ? meta.text : 'text-slate-400'
+                  owned ? meta.text : 'text-slate-500'
                 }`}
               >
                 {compact ? meta.shortLabel : tree}
               </span>
             </div>
 
-            <div className="flex items-center gap-1.5" aria-hidden="true">
-              {[0, 1].map((pipIdx) => (
-                <span
-                  key={pipIdx}
-                  className={`w-2 h-2 rotate-45 rounded-[1px] border transition-all ${
-                    count > pipIdx ? meta.pipOn : meta.pipOff
-                  }`}
-                />
-              ))}
-              {maxed && <Check className="w-2.5 h-2.5 text-emerald-400" />}
-            </div>
+            {pathCardCounts ? (
+              <div className="flex items-center gap-1 font-mono text-[9px] tabular-nums">
+                <span className={owned ? 'text-slate-200 font-bold' : 'text-slate-600'}>
+                  {cardCount}
+                </span>
+                <div className="flex items-center gap-0.5" aria-hidden="true">
+                  {PATH_SYNERGY_THRESHOLDS.map((th) => (
+                    <span
+                      key={th}
+                      className={`w-1.5 h-1.5 rotate-45 rounded-[1px] border transition-all ${
+                        cardCount >= th ? meta.pipOn : meta.pipOff
+                      }`}
+                    />
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-center gap-1.5" aria-hidden="true">
+                {[0, 1].map((pipIdx) => (
+                  <span
+                    key={pipIdx}
+                    className={`w-2 h-2 rotate-45 rounded-[1px] border transition-all ${
+                      count > pipIdx ? meta.pipOn : meta.pipOff
+                    }`}
+                  />
+                ))}
+                {maxed && <Check className="w-2.5 h-2.5 text-emerald-400" />}
+              </div>
+            )}
           </div>
         );
       })}
@@ -308,7 +324,7 @@ export function AffinityMeterBar({
 }
 
 /**
- * Clean tactical Counter Guide table showing the 6-Path Rock-Paper-Scissors Hexagon.
+ * Clean tactical Counter Guide table showing the 5-Path Rock-Paper-Scissors Pentagon.
  */
 export function CounterGuideTable({ highlightPath }: { highlightPath?: BuildPathId | null }) {
   return (
@@ -346,9 +362,6 @@ export function CounterGuideTable({ highlightPath }: { highlightPath?: BuildPath
           </div>
         );
       })}
-      <p className="text-[10px] text-slate-400 leading-snug pt-0.5">
-        Tip: Splash 1 skill from a path that beats your rival to cut your natural counter weakness down to -4% and unlock a Cross-Path Combo!
-      </p>
     </div>
   );
 }

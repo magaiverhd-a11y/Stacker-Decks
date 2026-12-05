@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { FastForward, Shield } from 'lucide-react';
+import { X } from 'lucide-react';
 import {
   ARENA_BACKDROP_IMAGE,
   BIOME_FILTERS,
@@ -15,13 +15,16 @@ import {
   drawPixelCrown,
   drawPixelVictoryPillar,
 } from '../client/spriteRenderer';
-import {
-  COMPANION_CATALOG,
-  getActiveSynergiesAndCombos,
-  SKILL_CATALOG,
-} from '../shared/gameData';
 import { CombatEvent, CombatReplay, HeroClassId } from '../shared/gameTypes';
-import { BuildPathInline } from './AffinityIcons';
+import {
+  ActiveBattleCardDisplay,
+  BattleActionPanelLayer,
+  BattleCardFxMode,
+  BattleMiniCardOverlay,
+  cycleBattleCardFxMode,
+  readBattleCardFxMode,
+  resolveBattleCardFromEvent,
+} from './BattleCardOverlay';
 
 interface CombatStageCanvasProps {
   replay: CombatReplay;
@@ -131,17 +134,16 @@ export function CombatStageCanvas({
 }: CombatStageCanvasProps) {
   const { isPhone } = useLayoutMode();
   const [speed, setSpeed] = useState<0.5 | 1 | 2>(1);
-  const [leftHp, setLeftHp] = useState(replay.left.maxHp);
-  const [rightHp, setRightHp] = useState(replay.right.maxHp);
-  const [leftShield, setLeftShield] = useState(0);
-  const [rightShield, setRightShield] = useState(0);
-  const [leftMana, setLeftMana] = useState(0);
-  const [rightMana, setRightMana] = useState(0);
-  const [logLines, setLogLines] = useState<string[]>([]);
   const [finished, setFinished] = useState(false);
+  const [cardFxMode, setCardFxMode] = useState<BattleCardFxMode>(readBattleCardFxMode);
+  const [leftActiveCard, setLeftActiveCard] = useState<ActiveBattleCardDisplay | null>(null);
+  const [rightActiveCard, setRightActiveCard] = useState<ActiveBattleCardDisplay | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const bgImgRef = useRef<HTMLImageElement | null>(null);
+  const cardSeqRef = useRef(0);
+  const leftCardTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const rightCardTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const speedRef = useRef(speed);
   speedRef.current = speed;
 
@@ -152,6 +154,11 @@ export function CombatStageCanvas({
     simTimeMs: 0,
     nextEventIdx: 0,
     nextAllowedRealMs: 0,
+    introStartMs: 0,
+    introDone: false,
+    prepFired: false,
+    diceSoundPlayed: false,
+    initWinSoundPlayed: false,
     done: false,
     leftX: LEFT_BASE_X,
     rightX: RIGHT_BASE_X,
@@ -159,6 +166,8 @@ export function CombatStageCanvas({
     rightHp: replay.right.maxHp,
     leftShield: 0,
     rightShield: 0,
+    leftMana: 0,
+    rightMana: 0,
     leftAttackEndMs: 0,
     leftAttackStartMs: 0,
     rightAttackEndMs: 0,
@@ -211,9 +220,15 @@ export function CombatStageCanvas({
   useEffect(() => {
     const isPvp = replay.mode === 'pvp';
     const state = animRef.current;
+    const startNow = performance.now();
     state.simTimeMs = 0;
     state.nextEventIdx = 0;
-    state.nextAllowedRealMs = performance.now() + (isPvp ? 550 : 120);
+    state.nextAllowedRealMs = startNow;
+    state.introStartMs = startNow;
+    state.introDone = false;
+    state.prepFired = false;
+    state.diceSoundPlayed = false;
+    state.initWinSoundPlayed = false;
     state.done = false;
     state.leftX = LEFT_BASE_X;
     state.rightX = RIGHT_BASE_X;
@@ -221,6 +236,8 @@ export function CombatStageCanvas({
     state.rightHp = replay.right.maxHp;
     state.leftShield = 0;
     state.rightShield = 0;
+    state.leftMana = 0;
+    state.rightMana = 0;
     state.leftAttackEndMs = 0;
     state.leftAttackStartMs = 0;
     state.rightAttackEndMs = 0;
@@ -242,9 +259,9 @@ export function CombatStageCanvas({
     state.victoryStartMs = 0;
     state.shakeEndMs = 0;
     state.flashEndMs = 0;
-    state.bannerText = isPvp ? `${replay.left.name} vs ${replay.right.name}` : null;
+    state.bannerText = null;
     state.bannerTone = 'gold';
-    state.bannerEndMs = isPvp ? performance.now() + 900 : 0;
+    state.bannerEndMs = 0;
     state.castLaunches = [];
     state.skillFx = [];
     state.particles = [];
@@ -252,13 +269,10 @@ export function CombatStageCanvas({
     state.ghosts = [];
     state.texts = [];
 
-    setLeftHp(replay.left.maxHp);
-    setRightHp(replay.right.maxHp);
-    setLeftShield(0);
-    setRightShield(0);
-    setLeftMana(0);
-    setRightMana(0);
-    setLogLines([`${replay.left.name} faces ${replay.right.name}!`]);
+    setLeftActiveCard(null);
+    setRightActiveCard(null);
+    if (leftCardTimerRef.current) clearTimeout(leftCardTimerRef.current);
+    if (rightCardTimerRef.current) clearTimeout(rightCardTimerRef.current);
     setFinished(false);
 
     let rafId = 0;
@@ -331,13 +345,8 @@ export function CombatStageCanvas({
       state.rightHp = ev.rightHp;
       state.leftShield = ev.leftShield;
       state.rightShield = ev.rightShield;
-      setLeftHp(ev.leftHp);
-      setRightHp(ev.rightHp);
-      setLeftShield(ev.leftShield);
-      setRightShield(ev.rightShield);
-      setLeftMana(ev.leftMana);
-      setRightMana(ev.rightMana);
-      setLogLines((prev) => [ev.note, ...prev].slice(0, 4));
+      state.leftMana = ev.leftMana;
+      state.rightMana = ev.rightMana;
 
       if (ev.type === 'ko') {
         const koX = ev.targetSide === 'left' ? LEFT_BASE_X : RIGHT_BASE_X;
@@ -369,6 +378,8 @@ export function CombatStageCanvas({
         state.bannerEndMs = 0;
         state.done = true;
         setFinished(true);
+        setLeftActiveCard(null);
+        setRightActiveCard(null);
 
         soundFx.koImpact();
         fanfareTimer = setTimeout(() => {
@@ -422,6 +433,27 @@ export function CombatStageCanvas({
       const targetBaseX = ev.targetSide === 'left' ? LEFT_BASE_X : RIGHT_BASE_X;
       const actorFacing: 1 | -1 = ev.actorSide === 'left' ? 1 : -1;
       const awayDir: 1 | -1 = ev.targetSide === 'left' ? -1 : 1;
+
+      // Active Card Artwork Overlay Popup (Side / Center Spotlight mockup)
+      const resolvedCard = resolveBattleCardFromEvent(ev, actorSnap, ++cardSeqRef.current);
+      if (resolvedCard) {
+        const displayMs = Math.round(
+          (isPvp ? 1750 : 1380) / Math.max(0.75, speedRef.current)
+        );
+        if (resolvedCard.side === 'left') {
+          setLeftActiveCard(resolvedCard);
+          if (leftCardTimerRef.current) clearTimeout(leftCardTimerRef.current);
+          leftCardTimerRef.current = setTimeout(() => {
+            setLeftActiveCard((cur) => (cur?.id === resolvedCard.id ? null : cur));
+          }, displayMs);
+        } else {
+          setRightActiveCard(resolvedCard);
+          if (rightCardTimerRef.current) clearTimeout(rightCardTimerRef.current);
+          rightCardTimerRef.current = setTimeout(() => {
+            setRightActiveCard((cur) => (cur?.id === resolvedCard.id ? null : cur));
+          }, displayMs);
+        }
+      }
 
       if (ev.skillLabel) {
         state.bannerText = isPvp
@@ -529,6 +561,7 @@ export function CombatStageCanvas({
         ev.fxTag === 'reapers_verdict' ||
         ev.fxTag === 'plague_hound' ||
         ev.fxTag === 'forbidden_reliquary' ||
+        ev.fxTag === 'relic_trigger' ||
         ev.fxTag === 'runeforged_bastion' ||
         ev.fxTag === 'relic_bound_familiar';
 
@@ -833,16 +866,31 @@ export function CombatStageCanvas({
             durationMs: 580,
           });
         }
-      } else if (ev.fxTag === 'artificer' || ev.fxTag === 'forbidden_reliquary') {
+      } else if (
+        ev.fxTag === 'artificer' ||
+        ev.fxTag === 'forbidden_reliquary' ||
+        ev.fxTag === 'relic_trigger'
+      ) {
         spawnLaunch('radiant_cast', 25);
         state.skillFx.push({
-          kind: 'radiant_pillar',
+          kind: ev.fxTag === 'relic_trigger' ? 'crit_starburst' : 'radiant_pillar',
           x: targetBaseX,
-          y: GROUND_Y,
+          y: ev.fxTag === 'relic_trigger' ? GROUND_Y - 56 : GROUND_Y,
           facing: actorFacing,
-          startMs: nowMs + 140,
-          durationMs: 640,
+          startMs: nowMs + 125,
+          durationMs: 560,
         });
+        if (ev.fxTag === 'relic_trigger') {
+          state.skillFx.push({
+            kind: 'lightning_strike',
+            x: targetBaseX,
+            y: GROUND_Y,
+            facing: actorFacing,
+            startMs: nowMs + 115,
+            durationMs: 420,
+            accent: '#38bdf8',
+          });
+        }
         if (ev.fxTag === 'forbidden_reliquary') {
           state.skillFx.push({
             kind: 'shadow_rift',
@@ -853,8 +901,11 @@ export function CombatStageCanvas({
             durationMs: 600,
           });
         }
-        state.flashEndMs = nowMs + 175;
-        state.flashColor = 'rgba(251, 191, 36, 0.26)';
+        state.flashEndMs = nowMs + 150;
+        state.flashColor =
+          ev.fxTag === 'relic_trigger'
+            ? 'rgba(56, 189, 248, 0.2)'
+            : 'rgba(251, 191, 36, 0.26)';
       } else if (
         ev.fxTag === 'occultist' ||
         ev.fxTag === 'shadow' ||
@@ -1069,40 +1120,44 @@ export function CombatStageCanvas({
         }
 
         const textColor =
-          ev.type === 'thorns'
-            ? '#7dd3fc'
-            : ev.type === 'combo'
-              ? '#f0abfc'
-              : ev.type === 'ultimate'
-                ? '#fbbf24'
-                : ev.fxTag === 'occultist' || ev.fxTag === 'shadow' || ev.type === 'poison'
-                  ? '#c084fc'
-                  : ev.fxTag === 'artificer' || ev.fxTag === 'radiant'
-                    ? '#fbbf24'
-                    : ev.fxTag === 'beastmaster'
-                      ? '#34d399'
-                      : ev.fxTag === 'flurry' || ev.fxTag === 'storm'
-                        ? '#fde047'
-                        : ev.fxTag === 'juggernaut' || ev.fxTag === 'frost'
-                          ? '#38bdf8'
-                          : ev.type === 'crit'
-                            ? '#fde047'
-                            : '#f87171';
+          ev.type === 'relic'
+            ? '#38bdf8'
+            : ev.type === 'thorns'
+              ? '#7dd3fc'
+              : ev.type === 'combo'
+                ? '#f0abfc'
+                : ev.type === 'ultimate'
+                  ? '#fbbf24'
+                  : ev.fxTag === 'occultist' || ev.fxTag === 'shadow' || ev.type === 'poison'
+                    ? '#c084fc'
+                    : ev.fxTag === 'artificer' || ev.fxTag === 'radiant'
+                      ? '#fbbf24'
+                      : ev.fxTag === 'beastmaster'
+                        ? '#34d399'
+                        : ev.fxTag === 'flurry' || ev.fxTag === 'storm'
+                          ? '#fde047'
+                          : ev.fxTag === 'juggernaut' || ev.fxTag === 'frost'
+                            ? '#38bdf8'
+                            : ev.type === 'crit'
+                              ? '#fde047'
+                              : '#f87171';
 
         const label =
-          ev.type === 'thorns'
-            ? `THORNS -${ev.damage}`
-            : ev.type === 'combo'
-              ? `COMBO -${ev.damage}`
-              : ev.type === 'ultimate'
-                ? `ULT -${ev.damage}`
-                : ev.type === 'crit'
-                  ? `CRIT -${ev.damage}`
-                  : ev.type === 'burn'
-                    ? `BURN -${ev.damage}`
-                    : ev.type === 'poison'
-                      ? `CURSE -${ev.damage}`
-                      : `-${ev.damage}`;
+          ev.type === 'relic'
+            ? `RELIC -${ev.damage}`
+            : ev.type === 'thorns'
+              ? `THORNS -${ev.damage}`
+              : ev.type === 'combo'
+                ? `COMBO -${ev.damage}`
+                : ev.type === 'ultimate'
+                  ? `ULT -${ev.damage}`
+                  : ev.type === 'crit'
+                    ? `CRIT -${ev.damage}`
+                    : ev.type === 'burn'
+                      ? `BURN -${ev.damage}`
+                      : ev.type === 'poison'
+                        ? `CURSE -${ev.damage}`
+                        : `-${ev.damage}`;
 
         // Stagger vertical height if another popup is already active over this fighter
         const recentNearCount = state.texts.filter(
@@ -1154,7 +1209,7 @@ export function CombatStageCanvas({
 
       if (ev.type === 'ultimate' || ev.type === 'combo') {
         soundFx.ultimate();
-      } else if (ev.type === 'active_skill') {
+      } else if (ev.type === 'active_skill' || ev.type === 'relic') {
         soundFx.passive();
       } else if (ev.type === 'crit') {
         soundFx.crit();
@@ -1167,46 +1222,92 @@ export function CombatStageCanvas({
       const dtSec = Math.min(0.05, (now - lastTs) / 1000);
       lastTs = now;
 
-      if (!state.done) {
-        const baseRate = isPvp ? PVP_BASE_PLAYBACK_RATE : PVE_BASE_PLAYBACK_RATE;
-        const nextEv = replay.events[state.nextEventIdx];
+      const introSpeed = Math.max(0.75, speedRef.current);
+      const PREP_PHASE_MS = 740 / introSpeed;
+      const DICE_ROLL_END_MS = (replay.initiative ? 1640 : 740) / introSpeed;
+      const INTRO_TOTAL_MS = (replay.initiative ? 2360 : 880) / introSpeed;
 
-        if (isPvp) {
-          // Beat-by-beat 1v1 pacing: never pile multiple attacks/skills on the same frame
-          if (nextEv) {
-            if (state.simTimeMs < nextEv.timeMs) {
-              state.simTimeMs = Math.min(
-                nextEv.timeMs,
-                state.simTimeMs + dtSec * 1000 * baseRate * speedRef.current
-              );
-            }
-            if (state.simTimeMs >= nextEv.timeMs && now >= state.nextAllowedRealMs) {
-              triggerEvent(nextEv, now);
-              state.nextEventIdx += 1;
-              const isBigCast =
-                nextEv.type === 'ultimate' ||
-                nextEv.type === 'combo' ||
-                nextEv.type === 'active_skill';
-              const isTick = nextEv.type === 'burn' || nextEv.type === 'poison';
-              const minBeatMs =
-                nextEv.type === 'ko'
-                  ? 0
-                  : isBigCast
-                    ? 860
-                    : isTick
-                      ? 420
-                      : 620;
-              state.nextAllowedRealMs = now + minBeatMs / speedRef.current;
-            }
-          }
-        } else {
-          state.simTimeMs += dtSec * 1000 * baseRate * speedRef.current;
+      if (!state.done) {
+        const introElapsed = now - state.introStartMs;
+
+        // Pre-battle Stage 1: Trigger Preparation skills right at start
+        if (!state.prepFired) {
+          state.prepFired = true;
           while (
             state.nextEventIdx < replay.events.length &&
-            replay.events[state.nextEventIdx].timeMs <= state.simTimeMs
+            (replay.events[state.nextEventIdx].skillLabel?.startsWith('Prep:') ||
+              replay.events[state.nextEventIdx].type === 'matchup')
           ) {
             triggerEvent(replay.events[state.nextEventIdx], now);
             state.nextEventIdx += 1;
+          }
+          // Subtle preparation aura sparks on left hero
+          spawnSparks(LEFT_BASE_X, GROUND_Y - 56, '#38bdf8', 14, true);
+          if (replay.right.classId !== 'monster') {
+            spawnSparks(RIGHT_BASE_X, GROUND_Y - 56, '#fb7185', 14, true);
+          }
+        }
+
+        // Pre-battle Stage 2: Dice Roll Sound
+        if (replay.initiative && !state.diceSoundPlayed && introElapsed >= PREP_PHASE_MS) {
+          state.diceSoundPlayed = true;
+          soundFx.diceRoll();
+        }
+
+        // Pre-battle Stage 3: Initiative Winner Sound & Spark Burst
+        if (replay.initiative && !state.initWinSoundPlayed && introElapsed >= DICE_ROLL_END_MS) {
+          state.initWinSoundPlayed = true;
+          soundFx.initiativeWin();
+          const winX = replay.initiative.firstSide === 'left' ? LEFT_BASE_X : RIGHT_BASE_X;
+          spawnSparks(winX, GROUND_Y - 82, '#fde047', 22, true);
+        }
+
+        if (!state.introDone && introElapsed >= INTRO_TOTAL_MS) {
+          state.introDone = true;
+          state.nextAllowedRealMs = now + 80;
+        }
+
+        if (state.introDone) {
+          const baseRate = isPvp ? PVP_BASE_PLAYBACK_RATE : PVE_BASE_PLAYBACK_RATE;
+          const nextEv = replay.events[state.nextEventIdx];
+
+          if (isPvp) {
+            // Beat-by-beat 1v1 pacing: never pile multiple attacks/skills on the same frame
+            if (nextEv) {
+              if (state.simTimeMs < nextEv.timeMs) {
+                state.simTimeMs = Math.min(
+                  nextEv.timeMs,
+                  state.simTimeMs + dtSec * 1000 * baseRate * speedRef.current
+                );
+              }
+              if (state.simTimeMs >= nextEv.timeMs && now >= state.nextAllowedRealMs) {
+                triggerEvent(nextEv, now);
+                state.nextEventIdx += 1;
+                const isBigCast =
+                  nextEv.type === 'ultimate' ||
+                  nextEv.type === 'combo' ||
+                  nextEv.type === 'active_skill';
+                const isTick = nextEv.type === 'burn' || nextEv.type === 'poison';
+                const minBeatMs =
+                  nextEv.type === 'ko'
+                    ? 0
+                    : isBigCast
+                      ? 860
+                      : isTick
+                        ? 420
+                        : 620;
+                state.nextAllowedRealMs = now + minBeatMs / speedRef.current;
+              }
+            }
+          } else {
+            state.simTimeMs += dtSec * 1000 * baseRate * speedRef.current;
+            while (
+              state.nextEventIdx < replay.events.length &&
+              replay.events[state.nextEventIdx].timeMs <= state.simTimeMs
+            ) {
+              triggerEvent(replay.events[state.nextEventIdx], now);
+              state.nextEventIdx += 1;
+            }
           }
         }
       }
@@ -1406,12 +1507,12 @@ export function CombatStageCanvas({
         ctx.restore();
       }
 
-      // Left Companion Familiar (or Spirit Wolf for Beastmaster path!)
+      // Left Companion Familiar (or Spirit Wolf for Ranger Path!)
       const leftComp =
         replay.left.companion ??
         (replay.left.skills?.some(
-          (s) => s.id === 'beastmaster_passive' || s.id === 'beastmaster_active'
-        )
+          (s) => s.id === 'ranger_passive' || s.id === 'ranger_active'
+        ) || replay.left.unlockedPaths?.includes('Ranger')
           ? { id: 'iron_hound' as const, rank: 1 }
           : null);
       if (leftComp && leftKo < 0.8) {
@@ -1454,12 +1555,12 @@ export function CombatStageCanvas({
         });
       }
 
-      // Right Companion Familiar (or Spirit Wolf for Beastmaster path!)
+      // Right Companion Familiar (or Spirit Wolf for Ranger Path!)
       const rightComp =
         replay.right.companion ??
         (replay.right.skills?.some(
-          (s) => s.id === 'beastmaster_passive' || s.id === 'beastmaster_active'
-        )
+          (s) => s.id === 'ranger_passive' || s.id === 'ranger_active'
+        ) || replay.right.unlockedPaths?.includes('Ranger')
           ? { id: 'iron_hound' as const, rank: 1 }
           : null);
       if (rightComp && rightKo < 0.8) {
@@ -1691,6 +1792,157 @@ export function CombatStageCanvas({
         ctx.restore();
       }
 
+      // Sleek In-Canvas Fighter HP / Shield / ULT Bars beneath each combatant's feet
+      drawFighterVitalsBar(
+        ctx,
+        LEFT_BASE_X,
+        GROUND_Y + 18,
+        state.leftHp,
+        replay.left.maxHp,
+        state.leftShield,
+        state.leftMana,
+        replay.left.maxMana || 100,
+        'left'
+      );
+      drawFighterVitalsBar(
+        ctx,
+        RIGHT_BASE_X,
+        GROUND_Y + 18,
+        state.rightHp,
+        replay.right.maxHp,
+        state.rightShield,
+        state.rightMana,
+        replay.right.maxMana || 100,
+        'right'
+      );
+
+      // Pre-Battle Choreographed Sequence: Preparations -> Rolling Dice -> Initiative Winner!
+      if (!state.done && !state.introDone) {
+        const introSpeed = Math.max(0.75, speedRef.current);
+        const prepEnd = 740 / introSpeed;
+        const diceEnd = (replay.initiative ? 1640 : 740) / introSpeed;
+        const introTotal = (replay.initiative ? 2360 : 880) / introSpeed;
+        const elapsed = now - state.introStartMs;
+
+        if (elapsed < prepEnd) {
+          // Stage 1: Preparation Stance Glow Rings & Banner
+          const pT = elapsed / Math.max(1, prepEnd);
+          const pulse = 0.55 + Math.sin(pT * Math.PI) * 0.45;
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.strokeStyle = `rgba(56, 189, 248, ${0.85 * pulse})`;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.ellipse(LEFT_BASE_X, GROUND_Y + 2, 48 + pT * 18, 12 + pT * 5, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          if (replay.right.classId !== 'monster') {
+            ctx.strokeStyle = `rgba(251, 113, 133, ${0.85 * pulse})`;
+            ctx.beginPath();
+            ctx.ellipse(RIGHT_BASE_X, GROUND_Y + 2, 48 + pT * 18, 12 + pT * 5, 0, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          ctx.restore();
+
+          ctx.save();
+          ctx.globalAlpha = Math.min(1, pT * 3) * (1 - Math.max(0, (pT - 0.78) / 0.22));
+          ctx.font = '700 15px "Cinzel", serif';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#bae6fd';
+          ctx.shadowColor = '#38bdf8';
+          ctx.shadowBlur = 12;
+          ctx.fillText('BATTLE PREPARATIONS', LOGICAL_W / 2, 44);
+          ctx.restore();
+        } else if (replay.initiative) {
+          // Stage 2 & 3: On-Screen Tumbling Dice Roll -> First Strike Reveal
+          const init = replay.initiative;
+          const rollT = Math.min(1, (elapsed - prepEnd) / Math.max(1, diceEnd - prepEnd));
+          const settled = elapsed >= diceEnd;
+          const fadeOut =
+            elapsed > introTotal - 220
+              ? Math.max(0, 1 - (elapsed - (introTotal - 220)) / 220)
+              : 1;
+
+          // Bouncing physics arc during roll
+          const bounce = settled ? 0 : Math.abs(Math.sin(rollT * Math.PI * 2.5)) * (1 - rollT) * 76;
+          const spinL = settled ? 0 : (1 - rollT) * Math.PI * 5.2;
+          const spinR = settled ? 0 : -(1 - rollT) * Math.PI * 5.2;
+          const rollFrame = Math.floor(elapsed / 65);
+          const leftFace = settled ? init.leftDice : ((rollFrame * 3 + 1) % 6) + 1;
+          const rightFace = settled ? init.rightDice : ((rollFrame * 5 + 3) % 6) + 1;
+
+          const leftWon = init.firstSide === 'left';
+          const dieY = 192 - bounce;
+
+          ctx.save();
+          ctx.globalAlpha = fadeOut;
+
+          // Center soft scrim behind dice for razor-sharp contrast
+          const dieGlow = ctx.createRadialGradient(LOGICAL_W / 2, 188, 12, LOGICAL_W / 2, 188, 175);
+          dieGlow.addColorStop(0, 'rgba(9, 13, 22, 0.78)');
+          dieGlow.addColorStop(1, 'rgba(9, 13, 22, 0)');
+          ctx.fillStyle = dieGlow;
+          ctx.beginPath();
+          ctx.arc(LOGICAL_W / 2, 188, 175, 0, Math.PI * 2);
+          ctx.fill();
+
+          drawOnScreenDie(ctx, 355, dieY, leftFace, spinL, settled && leftWon, settled && !leftWon, '#34d399');
+          drawOnScreenDie(ctx, 505, dieY, rightFace, spinR, settled && !leftWon, settled && leftWon, '#fb7185');
+
+          if (!settled) {
+            ctx.font = '700 14px "Cinzel", serif';
+            ctx.textAlign = 'center';
+            ctx.fillStyle = '#fde68a';
+            ctx.shadowColor = '#f59e0b';
+            ctx.shadowBlur = 10;
+            ctx.fillText('INITIATIVE ROLL', LOGICAL_W / 2, 118);
+          } else {
+            // Highlight First Strike Winner!
+            const winDieX = leftWon ? 355 : 505;
+            const winHeroX = leftWon ? LEFT_BASE_X : RIGHT_BASE_X;
+            const winAccent = leftWon ? '#34d399' : '#fb7185';
+
+            // Radiant beam from winning die to First Strike fighter
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            const beamGrad = ctx.createLinearGradient(winDieX, dieY, winHeroX, GROUND_Y - 56);
+            beamGrad.addColorStop(0, 'rgba(254, 240, 138, 0.9)');
+            beamGrad.addColorStop(1, winAccent);
+            ctx.strokeStyle = beamGrad;
+            ctx.lineWidth = 3.5;
+            ctx.beginPath();
+            ctx.moveTo(winDieX, dieY);
+            ctx.lineTo(winHeroX, GROUND_Y - 56);
+            ctx.stroke();
+
+            // Spotlight ring under first-striking fighter
+            ctx.strokeStyle = '#fde047';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.ellipse(winHeroX, GROUND_Y + 2, 54, 14, 0, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+
+            // Crisp FIRST STRIKE crest above winning hero
+            ctx.font = '700 16px "Cinzel", serif';
+            ctx.textAlign = 'center';
+            ctx.shadowColor = '#f59e0b';
+            ctx.shadowBlur = 14;
+            ctx.fillStyle = '#fef08a';
+            ctx.fillText('FIRST STRIKE!', winHeroX, GROUND_Y - 148);
+            ctx.shadowBlur = 0;
+
+            // Compact total numerals directly under each die
+            ctx.font = '700 13px "JetBrains Mono", monospace';
+            ctx.fillStyle = leftWon ? '#fef08a' : '#94a3b8';
+            ctx.fillText(`${init.leftTotal}`, 355, dieY + 48);
+            ctx.fillStyle = !leftWon ? '#fef08a' : '#94a3b8';
+            ctx.fillText(`${init.rightTotal}`, 505, dieY + 48);
+          }
+
+          ctx.restore();
+        }
+      }
+
       ctx.restore();
     }
 
@@ -1698,6 +1950,8 @@ export function CombatStageCanvas({
     return () => {
       cancelAnimationFrame(rafId);
       if (fanfareTimer) clearTimeout(fanfareTimer);
+      if (leftCardTimerRef.current) clearTimeout(leftCardTimerRef.current);
+      if (rightCardTimerRef.current) clearTimeout(rightCardTimerRef.current);
     };
   }, [replay.id, biomeFilter, viewerPlayerId]);
 
@@ -1705,28 +1959,23 @@ export function CombatStageCanvas({
     const last = replay.events[replay.events.length - 1];
     const state = animRef.current;
     const wasDone = state.done;
+    setLeftActiveCard(null);
+    setRightActiveCard(null);
+    if (leftCardTimerRef.current) clearTimeout(leftCardTimerRef.current);
+    if (rightCardTimerRef.current) clearTimeout(rightCardTimerRef.current);
     if (last) {
       state.leftHp = last.leftHp;
       state.rightHp = last.rightHp;
       state.leftShield = last.leftShield;
       state.rightShield = last.rightShield;
+      state.leftMana = last.leftMana;
+      state.rightMana = last.rightMana;
       state.koSide = last.targetSide;
       state.koStartMs = performance.now() - 700;
       state.victoryStartMs = performance.now();
       state.bannerEndMs = 0;
-      setLeftHp(last.leftHp);
-      setRightHp(last.rightHp);
-      setLeftShield(last.leftShield);
-      setRightShield(last.rightShield);
-      setLeftMana(last.leftMana);
-      setRightMana(last.rightMana);
-      setLogLines(
-        replay.events
-          .slice(-3)
-          .reverse()
-          .map((e) => e.note)
-      );
     }
+    state.introDone = true;
     state.nextEventIdx = replay.events.length;
     state.done = true;
     setFinished(true);
@@ -1751,139 +2000,48 @@ export function CombatStageCanvas({
     onFinishedRef.current?.();
   }
 
-  const leftPct = Math.max(0, Math.min(100, (leftHp / Math.max(1, replay.left.maxHp)) * 100));
-  const rightPct = Math.max(0, Math.min(100, (rightHp / Math.max(1, replay.right.maxHp)) * 100));
-  const leftManaPct = Math.max(
-    0,
-    Math.min(100, (leftMana / Math.max(1, replay.left.maxMana || 100)) * 100)
-  );
-  const rightManaPct = Math.max(
-    0,
-    Math.min(100, (rightMana / Math.max(1, replay.right.maxMana || 100)) * 100)
-  );
-  const leftSynergies = getActiveSynergiesAndCombos(replay.left.skills ?? []);
-  const rightSynergies = getActiveSynergiesAndCombos(replay.right.skills ?? []);
+  const [showCombatLog, setShowCombatLog] = useState(false);
+
+  useEffect(() => {
+    setShowCombatLog(false);
+  }, [replay.id]);
 
   return (
-    <div className="rounded-xl overflow-hidden border border-white/12 bg-[#121721]">
-      {/* Top HUD Bar (HP + 100 Mana Ultimate Bar) */}
+    <div className="rounded-xl overflow-visible border border-white/12 bg-[#121721]">
+      {/* Dedicated Top Action Panel Layer (Skill Order Icons + Compact Speed / Skip / Log) */}
+      <BattleActionPanelLayer
+        mode={cardFxMode}
+        onCycleMode={() => {
+          soundFx.cardHover();
+          setCardFxMode((prev) => cycleBattleCardFxMode(prev));
+        }}
+        leftSnap={replay.left}
+        rightSnap={replay.right}
+        leftCard={leftActiveCard}
+        rightCard={rightActiveCard}
+        isPhone={isPhone}
+        compact={compact}
+        speed={speed}
+        onCycleSpeed={() => setSpeed((s) => (s === 1 ? 0.5 : s === 0.5 ? 2 : 1))}
+        finished={finished}
+        onSkip={skipToEnd}
+        logOpen={showCombatLog}
+        onToggleLog={() => {
+          soundFx.cardHover();
+          setShowCombatLog((prev) => !prev);
+        }}
+      />
+
+      {/* 60fps Animated Sprite Combat Canvas + Edge Mini Cards */}
       <div
-        className={`px-2.5 sm:px-3.5 bg-[#10151E] border-b border-white/8 grid grid-cols-11 gap-1.5 sm:gap-2 items-center ${
-          compact ? 'py-2' : 'py-2.5 sm:py-3'
-        }`}
-      >
-        <div className="col-span-5 space-y-1 sm:space-y-1.5">
-          <div className="flex items-center justify-between gap-1.5 text-xs sm:text-sm font-semibold">
-            <span className="truncate text-slate-100">{replay.left.name}</span>
-            <span className="font-mono text-[11px] sm:text-xs text-slate-400 shrink-0">
-              Lv.{replay.left.level}
-            </span>
-          </div>
-          <div className="h-2.5 rounded-full bg-slate-900 border border-white/10 overflow-hidden">
-            <div
-              className="h-full bg-emerald-500 transition-all duration-200"
-              style={{ width: `${leftPct}%` }}
-            />
-          </div>
-          {/* Mana Bar (fills to 100 to unleash Ultimate) */}
-          <div
-            className="h-1.5 rounded-full bg-slate-950 border border-white/8 overflow-hidden"
-            title={`${replay.left.ultimateName} (triggers at 100 Mana)`}
-          >
-            <div
-              className={`h-full transition-all duration-200 ${
-                leftManaPct >= 85 ? 'bg-amber-400' : 'bg-sky-400'
-              }`}
-              style={{ width: `${leftManaPct}%` }}
-            />
-          </div>
-          <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-mono tabular-nums text-slate-300">
-            <span>
-              {leftHp}/{replay.left.maxHp}
-              {leftShield > 0 && (
-                <span className="text-sky-300 ml-1 inline-flex items-center gap-0.5">
-                  <Shield className="w-3 h-3" />+{leftShield}
-                </span>
-              )}
-            </span>
-            <span className="text-sky-300">
-              {leftMana}/{replay.left.maxMana || 100} MP
-            </span>
-          </div>
-        </div>
-
-        <div className="col-span-1 flex flex-col items-center justify-center gap-1">
-          <button
-            type="button"
-            onClick={() => setSpeed((s) => (s === 1 ? 0.5 : s === 0.5 ? 2 : 1))}
-            title="Cycle battle speed (1x → 0.5x Slow → 2x Fast)"
-            className="px-2 py-1 min-h-[30px] min-w-[38px] rounded bg-[#1B2331] hover:bg-[#253042] active:scale-95 border border-white/12 font-mono text-[11px] text-slate-200 cursor-pointer whitespace-nowrap transition-transform"
-          >
-            {speed}x
-          </button>
-          {!finished && (
-            <button
-              type="button"
-              onClick={skipToEnd}
-              aria-label="Skip battle animation"
-              className="inline-flex items-center justify-center gap-0.5 px-1.5 py-0.5 min-h-[26px] text-[11px] text-amber-300 hover:text-amber-200 cursor-pointer whitespace-nowrap"
-            >
-              <FastForward className="w-3 h-3" />
-              Skip
-            </button>
-          )}
-        </div>
-
-        <div className="col-span-5 space-y-1 sm:space-y-1.5">
-          <div className="flex items-center justify-between gap-1.5 text-xs sm:text-sm font-semibold">
-            <span className="font-mono text-[11px] sm:text-xs text-slate-400 shrink-0">
-              Lv.{replay.right.level}
-            </span>
-            <span className="truncate text-slate-100 text-right">{replay.right.name}</span>
-          </div>
-          <div className="h-2.5 rounded-full bg-slate-900 border border-white/10 overflow-hidden">
-            <div
-              className="h-full bg-rose-500 transition-all duration-200 ml-auto"
-              style={{ width: `${rightPct}%` }}
-            />
-          </div>
-          <div
-            className="h-1.5 rounded-full bg-slate-950 border border-white/8 overflow-hidden"
-            title={`${replay.right.ultimateName} (triggers at 100 Mana)`}
-          >
-            <div
-              className={`h-full transition-all duration-200 ml-auto ${
-                rightManaPct >= 85 ? 'bg-amber-400' : 'bg-sky-400'
-              }`}
-              style={{ width: `${rightManaPct}%` }}
-            />
-          </div>
-          <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-mono tabular-nums text-slate-300">
-            <span className="text-sky-300">
-              {rightMana}/{replay.right.maxMana || 100} MP
-            </span>
-            <span>
-              {rightShield > 0 && (
-                <span className="text-sky-300 mr-1 inline-flex items-center gap-0.5">
-                  <Shield className="w-3 h-3" />+{rightShield}
-                </span>
-              )}
-              {rightHp}/{replay.right.maxHp}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* 60fps Animated Sprite Combat Canvas */}
-      <div
-        className={`relative w-full bg-[#0D1117] ${
+        className={`relative w-full ${showCombatLog ? '' : 'rounded-b-xl'} bg-[#0D1117] overflow-hidden ${
           compact
             ? isPhone
-              ? 'aspect-[860/320] max-h-[205px]'
-              : 'aspect-[860/320] sm:aspect-[860/310] max-h-[215px] sm:max-h-[260px]'
+              ? 'aspect-[860/340] max-h-[220px]'
+              : 'aspect-[860/340] sm:aspect-[860/330] max-h-[240px] sm:max-h-[290px]'
             : isPhone
-              ? 'aspect-[16/7.4] max-h-[245px]'
-              : 'aspect-[16/7.4] sm:aspect-[860/340] max-h-[275px] sm:max-h-[340px]'
+              ? 'aspect-[16/8.2] max-h-[265px]'
+              : 'aspect-[16/7.8] sm:aspect-[860/355] max-h-[295px] sm:max-h-[360px]'
         }`}
       >
         <canvas
@@ -1891,99 +2049,233 @@ export function CombatStageCanvas({
           className="w-full h-full object-contain block mx-auto"
           aria-label={`Animated sprite battle between ${replay.left.name} and ${replay.right.name}`}
         />
+        <BattleMiniCardOverlay
+          mode={cardFxMode}
+          leftCard={leftActiveCard}
+          rightCard={rightActiveCard}
+          isPhone={isPhone}
+          compact={compact}
+        />
       </div>
 
-      {/* Build Path, Active Familiar & Viewer Skills Strip (Rivals reveal Path only, never exact skills!) */}
-      {(Boolean(replay.left.buildProfile?.primaryPath) ||
-        Boolean(replay.right.buildProfile?.primaryPath) ||
-        (replay.left.skills?.length ?? 0) > 0 ||
-        (replay.right.skills?.length ?? 0) > 0 ||
-        Boolean(replay.left.companion) ||
-        Boolean(replay.right.companion)) && (
-        <div className="px-2.5 sm:px-4 py-1.5 sm:py-2 bg-[#0F141D] border-t border-white/8 grid grid-cols-2 gap-3 sm:gap-4 text-[11px] text-slate-400">
-          <div className="truncate space-y-0.5">
-            <div className="flex items-center gap-2 min-w-0">
-              <BuildPathInline profile={replay.left.buildProfile} compact={isPhone} />
-              {replay.left.companion && (
-                <span className="truncate text-sky-300 font-medium text-[10px]">
-                  · {COMPANION_CATALOG[replay.left.companion.id].name} R{replay.left.companion.rank}
+      {/* Optional On-Demand Combat Log Drawer */}
+      {showCombatLog && (
+        <div className="rounded-b-xl border-t border-white/10 bg-[#0A0E17] px-2.5 py-2 space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-[11px] font-mono">
+              <span className="font-bold text-amber-300 uppercase tracking-wider">Combat Log</span>
+              {replay.initiative && (
+                <span className="text-[10px] text-slate-400">
+                  Init: {replay.left.name} {replay.initiative.leftTotal} vs {replay.right.name}{' '}
+                  {replay.initiative.rightTotal}
                 </span>
               )}
             </div>
-            {(!viewerPlayerId || replay.left.id === viewerPlayerId) ? (
-              <>
-                <div className="truncate text-[10px]">
-                  <span className="text-slate-500 mr-1">Skills:</span>
-                  {(replay.left.skills ?? []).length > 0
-                    ? replay.left.skills
-                        .map((s) => `${SKILL_CATALOG[s.id]?.name ?? s.id} R${s.rank}`)
-                        .join(' · ')
-                    : 'Basic Attacks + Ultimate'}
-                </div>
-                {leftSynergies.length > 0 && (
-                  <div className="truncate text-amber-300 font-medium text-[10px]">
-                    {leftSynergies.map((sy) => sy.name).join(' · ')}
-                  </div>
-                )}
-              </>
-            ) : (
-              <div className="truncate text-[10px] text-slate-500">
-                Rival Path Intel · Exact skills hidden
-              </div>
-            )}
+            <button
+              type="button"
+              onClick={() => setShowCombatLog(false)}
+              aria-label="Close combat log"
+              className="p-1 rounded text-slate-400 hover:text-slate-100 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
           </div>
-          <div className="truncate text-right space-y-0.5">
-            <div className="flex items-center justify-end gap-2 min-w-0">
-              {replay.right.companion && (
-                <span className="truncate text-sky-300 font-medium text-[10px]">
-                  {COMPANION_CATALOG[replay.right.companion.id].name} R{replay.right.companion.rank} ·
-                </span>
-              )}
-              {replay.right.classId === 'monster' ? (
-                <span className="text-[10px] text-slate-400">Wild Monster</span>
-              ) : (
-                <BuildPathInline profile={replay.right.buildProfile} compact={isPhone} />
-              )}
-            </div>
-            {replay.right.classId !== 'monster' &&
-              (viewerPlayerId && replay.right.id === viewerPlayerId ? (
-                <>
-                  <div className="truncate text-[10px]">
-                    {(replay.right.skills ?? []).length > 0
-                      ? replay.right.skills
-                          .map((s) => `${SKILL_CATALOG[s.id]?.name ?? s.id} R${s.rank}`)
-                          .join(' · ')
-                      : 'Basic Attacks + Ultimate'}
-                  </div>
-                  {rightSynergies.length > 0 && (
-                    <div className="truncate text-amber-300 font-medium text-[10px]">
-                      {rightSynergies.map((sy) => sy.name).join(' · ')}
-                    </div>
-                  )}
-                </>
-              ) : (
-                <div className="truncate text-[10px] text-slate-500">
-                  Rival Path Intel · Exact skills hidden
+          <div className="max-h-[168px] overflow-y-auto space-y-1 pr-1 text-[11px] font-mono tabular-nums">
+            {replay.events.map((ev, idx) => {
+              const isLeft = ev.actorSide === 'left';
+              const tone =
+                ev.type === 'ko'
+                  ? 'text-amber-300 font-bold'
+                  : ev.type === 'ultimate'
+                    ? 'text-amber-200'
+                    : ev.type === 'crit'
+                      ? 'text-rose-300'
+                      : ev.healGained && ev.healGained > 0
+                        ? 'text-emerald-300'
+                        : ev.shieldGained && ev.shieldGained > 0
+                          ? 'text-sky-300'
+                          : 'text-slate-300';
+              return (
+                <div
+                  key={`${ev.turnNumber ?? 0}-${idx}`}
+                  className="flex items-start gap-2 py-0.5 border-b border-white/5 last:border-b-0"
+                >
+                  <span className="text-[10px] text-slate-500 shrink-0 w-7">
+                    {ev.turnNumber ? `T${ev.turnNumber}` : 'PR'}
+                  </span>
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full mt-1.5 shrink-0 ${
+                      isLeft ? 'bg-sky-400' : 'bg-rose-400'
+                    }`}
+                  />
+                  <span className={`leading-snug flex-1 ${tone}`}>{ev.note}</span>
                 </div>
-              ))}
+              );
+            })}
           </div>
         </div>
       )}
-
-      {/* Combat Event Feed */}
-      <div
-        className={`px-2.5 sm:px-3.5 bg-[#0C1017] border-t border-white/8 text-xs text-slate-400 space-y-0.5 ${
-          compact ? 'py-1.5' : 'py-2 sm:py-2.5'
-        }`}
-      >
-        {logLines.slice(0, compact ? 1 : 3).map((line, i) => (
-          <div key={i} className={i === 0 ? 'text-slate-200 font-medium truncate' : 'truncate opacity-70'}>
-            {line}
-          </div>
-        ))}
-      </div>
     </div>
   );
+}
+
+/**
+ * Sleek In-Canvas Arcade HP + Shield + ULT Vitals Bar beneath a combatant.
+ */
+function drawFighterVitalsBar(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  y: number,
+  hp: number,
+  maxHp: number,
+  shield: number,
+  mana: number,
+  maxMana: number,
+  side: 'left' | 'right'
+): void {
+  const w = 114;
+  const x = Math.round(cx - w / 2);
+  const hpPct = Math.max(0, Math.min(1, hp / Math.max(1, maxHp)));
+  const shieldPct = Math.max(0, Math.min(1, shield / Math.max(1, maxHp)));
+  const manaPct = Math.max(0, Math.min(1, mana / Math.max(1, maxMana)));
+
+  ctx.save();
+  // HP track
+  ctx.fillStyle = 'rgba(8, 12, 20, 0.88)';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, 10, 4);
+  ctx.fill();
+  ctx.stroke();
+
+  if (hpPct > 0) {
+    ctx.fillStyle = side === 'left' ? '#10b981' : '#f43f5e';
+    ctx.beginPath();
+    ctx.roundRect(x + 1, y + 1, Math.max(4, (w - 2) * hpPct), 8, 3);
+    ctx.fill();
+  }
+
+  // Shield glint overlay bar
+  if (shieldPct > 0) {
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.85)';
+    ctx.beginPath();
+    ctx.roundRect(x + 1, y + 1, Math.max(4, (w - 2) * Math.min(1, shieldPct)), 3, 2);
+    ctx.fill();
+  }
+
+  // Crisp HP numeral centered on bar
+  ctx.font = '700 8.5px "JetBrains Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#f8fafc';
+  ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+  ctx.lineWidth = 2.5;
+  const hpTxt = shield > 0 ? `${Math.max(0, Math.round(hp))}+${Math.round(shield)}` : `${Math.max(0, Math.round(hp))}`;
+  ctx.strokeText(hpTxt, cx, y + 8.5);
+  ctx.fillText(hpTxt, cx, y + 8.5);
+
+  // Thin ULT meter directly below HP bar
+  const uy = y + 13;
+  ctx.fillStyle = 'rgba(8, 12, 20, 0.82)';
+  ctx.beginPath();
+  ctx.roundRect(x + 6, uy, w - 12, 4, 2);
+  ctx.fill();
+  if (manaPct > 0) {
+    ctx.fillStyle = manaPct >= 0.85 ? '#fbbf24' : '#38bdf8';
+    ctx.beginPath();
+    ctx.roundRect(x + 6, uy, Math.max(3, (w - 12) * manaPct), 4, 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/**
+ * Illustrated 6-sided Ivory & Gold Tabletop Die rendered directly on the arena canvas.
+ */
+function drawOnScreenDie(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  value: number,
+  angleRad: number,
+  isWinner: boolean,
+  isLoser: boolean,
+  accentColor: string
+): void {
+  const size = isWinner ? 54 : 46;
+  const half = size / 2;
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  if (isLoser) ctx.globalAlpha *= 0.55;
+
+  // Radiant golden winner halo
+  if (isWinner) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const halo = ctx.createRadialGradient(0, 0, 10, 0, 0, 56);
+    halo.addColorStop(0, 'rgba(254, 240, 138, 0.85)');
+    halo.addColorStop(0.55, 'rgba(245, 158, 11, 0.35)');
+    halo.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(0, 0, 56, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  ctx.rotate(angleRad);
+
+  // Drop shadow
+  ctx.shadowColor = isWinner ? '#f59e0b' : 'rgba(0, 0, 0, 0.7)';
+  ctx.shadowBlur = isWinner ? 20 : 12;
+
+  // Die body gradient
+  const bodyGrad = ctx.createLinearGradient(-half, -half, half, half);
+  if (isWinner) {
+    bodyGrad.addColorStop(0, '#fffbeb');
+    bodyGrad.addColorStop(1, '#fde68a');
+  } else {
+    bodyGrad.addColorStop(0, '#f8fafc');
+    bodyGrad.addColorStop(1, '#cbd5e1');
+  }
+  ctx.fillStyle = bodyGrad;
+  ctx.strokeStyle = isWinner ? '#f59e0b' : accentColor;
+  ctx.lineWidth = isWinner ? 3.2 : 2.2;
+  ctx.beginPath();
+  ctx.roundRect(-half, -half, size, size, 10);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.shadowBlur = 0;
+
+  // Inner bevel
+  ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(-half + 3, -half + 3, size - 6, size - 6, 7);
+  ctx.stroke();
+
+  // Crisp pips (1..6)
+  const o = size * 0.24;
+  const pipMap: Record<number, Array<[number, number]>> = {
+    1: [[0, 0]],
+    2: [[-o, -o], [o, o]],
+    3: [[-o, -o], [0, 0], [o, o]],
+    4: [[-o, -o], [o, -o], [-o, o], [o, o]],
+    5: [[-o, -o], [o, -o], [0, 0], [-o, o], [o, o]],
+    6: [[-o, -o], [o, -o], [-o, 0], [o, 0], [-o, o], [o, o]],
+  };
+  const pips = pipMap[Math.max(1, Math.min(6, Math.round(value)))] ?? pipMap[1];
+  ctx.fillStyle = isWinner ? '#92400e' : '#0f172a';
+  const pipR = isWinner ? 4.4 : 3.8;
+  for (const [px, py] of pips) {
+    ctx.beginPath();
+    ctx.arc(px, py, pipR, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
 }
 
 /**

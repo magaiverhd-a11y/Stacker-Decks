@@ -169,7 +169,12 @@ function handleClientMessage(session: ClientSession, msg: ClientMessage): void {
     const playerId = session.clientId;
     const playerName = (msg.playerName || 'Commander').trim().slice(0, 18) || 'Commander';
     const maxPlayers = Math.min(8, Math.max(2, msg.maxPlayers ?? 6));
-    const hostPlayer = createPlayerState(playerId, playerName, msg.classId, false);
+    const hostPlayer = createPlayerState(playerId, playerName, msg.classId, false, undefined, {
+      prepSkillId: msg.prepSkillId,
+      ultimateId: msg.ultimateId,
+      starterCardId: msg.starterCardId,
+      deckBaseExcludedKeys: msg.deckBaseExcludedKeys,
+    });
 
     const room = new GameRoom(code, hostPlayer, maxPlayers, (updatedRoom) => {
       broadcastRoomState(updatedRoom);
@@ -203,7 +208,12 @@ function handleClientMessage(session: ClientSession, msg: ClientMessage): void {
 
     leaveCurrentRoom(session);
     const targetPlayerId = msg.playerId || session.clientId;
-    const res = room.addHumanPlayer(targetPlayerId, msg.playerName, msg.classId);
+    const res = room.addHumanPlayer(targetPlayerId, msg.playerName, msg.classId, {
+      prepSkillId: msg.prepSkillId,
+      ultimateId: msg.ultimateId,
+      starterCardId: msg.starterCardId,
+      deckBaseExcludedKeys: msg.deckBaseExcludedKeys,
+    });
     if (typeof res === 'string') {
       sendMsg(ws, { type: 'error', message: res });
       return;
@@ -222,15 +232,68 @@ function handleClientMessage(session: ClientSession, msg: ClientMessage): void {
     return;
   }
 
+  if (msg.type === 'room:quickmatch') {
+    leaveCurrentRoom(session);
+    const playerName = (msg.playerName || 'Commander').trim().slice(0, 18) || 'Commander';
+
+    // Find an open public lobby with room for a human player
+    const candidate = [...rooms.values()].find(
+      (r) =>
+        r.phase === 'LOBBY' &&
+        r.hasConnectedHumans() &&
+        (r.players.length < r.maxPlayers || r.players.some((p) => p.isBot))
+    );
+
+    if (candidate) {
+      const res = candidate.addHumanPlayer(session.clientId, playerName, msg.classId, {
+        deckBaseExcludedKeys: msg.deckBaseExcludedKeys,
+      });
+      if (typeof res !== 'string') {
+        session.roomCode = candidate.code;
+        session.playerId = res.id;
+        sendMsg(ws, {
+          type: 'room:joined',
+          roomCode: candidate.code,
+          playerId: res.id,
+          room: candidate.getStateForPlayer(res.id),
+        });
+        broadcastRoomListToLobbyBrowsers();
+        return;
+      }
+    }
+
+    // No open lobby found — create a public matchmaking room waiting for an opponent
+    const code = generateRoomCode();
+    const playerId = session.clientId;
+    const maxPlayers = Math.min(8, Math.max(2, msg.maxPlayers ?? 2));
+    const hostPlayer = createPlayerState(playerId, playerName, msg.classId, false, undefined, {
+      deckBaseExcludedKeys: msg.deckBaseExcludedKeys,
+    });
+    const room = new GameRoom(code, hostPlayer, maxPlayers, (updatedRoom) => {
+      broadcastRoomState(updatedRoom);
+    });
+    rooms.set(code, room);
+    session.roomCode = code;
+    session.playerId = playerId;
+
+    sendMsg(ws, {
+      type: 'room:joined',
+      roomCode: code,
+      playerId,
+      room: room.getStateForPlayer(playerId),
+    });
+    broadcastRoomListToLobbyBrowsers();
+    return;
+  }
+
   if (msg.type === 'room:leave') {
     leaveCurrentRoom(session);
     sendMsg(ws, { type: 'room:list_result', rooms: getOpenRoomSummaries() });
     return;
   }
 
-  // All subsequent messages require active room membership
+  // All subsequent messages require active room membership (silently ignore stale messages)
   if (!session.roomCode || !session.playerId) {
-    sendMsg(ws, { type: 'error', message: 'You are not in a match room.' });
     return;
   }
   const room = rooms.get(session.roomCode);
@@ -244,7 +307,12 @@ function handleClientMessage(session: ClientSession, msg: ClientMessage): void {
 
   switch (msg.type) {
     case 'lobby:select_class':
-      err = room.selectClass(session.playerId, msg.classId);
+      err = room.selectClass(session.playerId, msg.classId, {
+        prepSkillId: msg.prepSkillId,
+        ultimateId: msg.ultimateId,
+        starterCardId: msg.starterCardId,
+        deckBaseExcludedKeys: msg.deckBaseExcludedKeys,
+      });
       break;
     case 'lobby:add_bot':
       err = room.addBot(session.playerId, msg.classId);
@@ -278,6 +346,36 @@ function handleClientMessage(session: ClientSession, msg: ClientMessage): void {
     case 'prep:resign_to_shopping':
       err = room.resignToShopping(session.playerId);
       break;
+    case 'slots:swap':
+      err = room.swapTurnSlots(session.playerId, msg.fromIndex, msg.toIndex);
+      break;
+    case 'slots:remove':
+      err = room.removeTurnSlot(session.playerId, msg.slotIndex);
+      break;
+    case 'slots:assign':
+      err = room.assignTurnSlot(session.playerId, msg.slotIndex, msg.cardId);
+      break;
+    case 'slots:autofill_wait':
+      err = room.autofillWaitSlots(session.playerId);
+      break;
+    case 'passive:assign':
+      err = room.assignPassiveSlot(session.playerId, msg.slotIndex, msg.skillId);
+      break;
+    case 'passive:remove':
+      err = room.removePassiveSlot(session.playerId, msg.slotIndex);
+      break;
+    case 'companion:assign':
+      err = room.assignCompanionSlot(session.playerId, msg.slotIndex, msg.companionId);
+      break;
+    case 'companion:remove':
+      err = room.removeCompanionSlot(session.playerId, msg.slotIndex);
+      break;
+    case 'prep:set_stance':
+      err = room.setPrepStance(session.playerId, msg.prepSkillId);
+      break;
+    case 'prep:set_ultimate':
+      err = room.setUltimateChoice(session.playerId, msg.ultimateId);
+      break;
     case 'relic:equip':
       err = room.equipRelic(session.playerId, msg.relicId, msg.replaceRelicId);
       break;
@@ -299,14 +397,71 @@ function handleClientMessage(session: ClientSession, msg: ClientMessage): void {
     case 'blacksmith:close':
       err = room.closeBlacksmith(session.playerId);
       break;
+    case 'shop:back_to_trip':
+      err = room.backToShopTrip(session.playerId);
+      break;
     case 'shop:buy_item':
       err = room.buyShopItem(session.playerId, msg.itemId);
       break;
+    case 'shop:transmute_skills': {
+      const result = room.transmuteShopSkills(session.playerId, msg.skills);
+      if (result.error) {
+        err = result.error;
+      } else if (result.outcome) {
+        sendMsg(ws, {
+          type: 'turn:outcome',
+          playerId: session.playerId,
+          outcome: result.outcome,
+        });
+      }
+      break;
+    }
     case 'shop:close':
       err = room.closeShop(session.playerId);
       break;
+    case 'scrap:relic':
+      err = room.scrapStationRelic(session.playerId, msg.relicId);
+      break;
+    case 'scrap:materials':
+      err = room.scrapStationMaterials(session.playerId, msg.amount);
+      break;
+    case 'scrap:skill':
+      err = room.scrapStationSkill(session.playerId, msg.skill);
+      break;
+    case 'scrap:pawn_hp':
+      err = room.scrapStationPawnHp(session.playerId);
+      break;
+    case 'scrap:close':
+      err = room.closeScrapStation(session.playerId);
+      break;
     case 'gamble:roll': {
       const result = room.rollGamble(session.playerId, msg.wager);
+      if (result.error) {
+        err = result.error;
+      } else if (result.outcome) {
+        sendMsg(ws, {
+          type: 'turn:outcome',
+          playerId: session.playerId,
+          outcome: result.outcome,
+        });
+      }
+      break;
+    }
+    case 'gamble:relic_spin': {
+      const result = room.rollRelicRoulette(session.playerId, msg.relicId);
+      if (result.error) {
+        err = result.error;
+      } else if (result.outcome) {
+        sendMsg(ws, {
+          type: 'turn:outcome',
+          playerId: session.playerId,
+          outcome: result.outcome,
+        });
+      }
+      break;
+    }
+    case 'gamble:dice_roll': {
+      const result = room.rollDicePit(session.playerId, msg.betKind, msg.amount);
       if (result.error) {
         err = result.error;
       } else if (result.outcome) {
@@ -323,6 +478,9 @@ function handleClientMessage(session: ClientSession, msg: ClientMessage): void {
       break;
     case 'levelup:pick':
       err = room.pickLevelUpSkill(session.playerId, msg.draftId, msg.skillId);
+      break;
+    case 'prep:proceed_to_fight':
+      err = room.proceedToFight(session.playerId);
       break;
     case 'prep:finish_early':
       err = room.finishPrepEarly(session.playerId);

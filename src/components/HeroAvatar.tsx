@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Flame, Shield, Skull, Swords, Target } from 'lucide-react';
-import { HERO_PORTRAITS } from '../client/assets';
+import { getHeroPortrait, getHeroPortraitImgStyle } from '../client/assets';
+import { useHeroArtStyle } from '../client/heroArtStyle';
 import { HeroClassId } from '../shared/gameTypes';
 
 interface HeroAvatarProps {
@@ -18,7 +19,12 @@ const SIZE_CLASSES: Record<NonNullable<HeroAvatarProps['size']>, string> = {
 };
 
 export function HeroAvatar({ classId, name, size = 'md', className = '' }: HeroAvatarProps) {
+  const { heroArtStyle } = useHeroArtStyle();
   const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [classId, heroArtStyle]);
 
   if (classId === 'monster' || imgFailed) {
     const Icon =
@@ -60,10 +66,11 @@ export function HeroAvatar({ classId, name, size = 'md', className = '' }: HeroA
       className={`relative overflow-hidden border border-white/15 bg-slate-900 shrink-0 ${SIZE_CLASSES[size]} ${className}`}
     >
       <img
-        src={HERO_PORTRAITS[classId]}
+        src={getHeroPortrait(classId, heroArtStyle)}
         alt={`${name} (${classId})`}
         referrerPolicy="no-referrer"
         onError={() => setImgFailed(true)}
+        style={getHeroPortraitImgStyle(heroArtStyle)}
         className="w-full h-full object-cover object-top"
       />
     </div>

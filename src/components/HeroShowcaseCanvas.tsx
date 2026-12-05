@@ -1,5 +1,4 @@
 import { useEffect, useRef } from 'react';
-import { Flame, Swords } from 'lucide-react';
 import { ARENA_BACKDROP_IMAGE } from '../client/assets';
 import { soundFx } from '../client/sound';
 import { drawArenaBrazier, drawHeroSprite } from '../client/spriteRenderer';
@@ -171,27 +170,11 @@ export function HeroShowcaseCanvas({
     floatingTextsRef.current = [];
   }, [classId]);
 
-  function triggerPreviewStrike() {
-    const now = performance.now();
-    actionRef.current = { mode: 'strike', startMs: now, durationMs: 760, impactFired: false };
-    if (classId === 'shadowblade') {
-      soundFx.crit();
-    } else if (classId === 'pyromancer' || classId === 'necromancer') {
-      soundFx.passive();
-    } else {
-      soundFx.hit();
-    }
-  }
-
-  function triggerPreviewUltimate() {
-    const now = performance.now();
-    actionRef.current = { mode: 'ultimate', startMs: now, durationMs: 1120, impactFired: false };
-    soundFx.ultimate();
-  }
-
   useEffect(() => {
     if (externalUltTrigger > 0) {
-      triggerPreviewUltimate();
+      const now = performance.now();
+      actionRef.current = { mode: 'ultimate', startMs: now, durationMs: 1120, impactFired: false };
+      soundFx.ultimate();
     }
   }, [externalUltTrigger]);
 
@@ -681,56 +664,20 @@ export function HeroShowcaseCanvas({
   return (
     <div className="relative overflow-hidden rounded-xl border border-white/15 bg-[#0a0d14] shadow-xl shadow-black/40">
       <div
-        onClick={triggerPreviewStrike}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            triggerPreviewStrike();
-          }
-        }}
-        aria-label={`Preview ${heroName} combat animations`}
-        className={`relative w-full cursor-pointer select-none ${
+        className={`relative w-full select-none ${
           compact ? 'aspect-[720/262] max-h-[196px]' : 'aspect-[720/262] max-h-[262px]'
         }`}
       >
         <canvas ref={canvasRef} className="w-full h-full object-contain block mx-auto" />
 
         {/* Subtle Top-Left Champion Title Overlay */}
-        <div className="pointer-events-none absolute top-3 left-3.5 right-36">
+        <div className="pointer-events-none absolute top-3 left-3.5 right-6">
           <div className="font-display text-lg sm:text-2xl font-bold text-slate-50 drop-shadow leading-tight truncate">
             {heroName}
           </div>
           <div className="text-[11px] sm:text-xs font-medium text-amber-300 drop-shadow truncate">
-            {role} · Tap arena to test strike
+            {role}
           </div>
-        </div>
-
-        {/* Interactive Test Strike & Preview Ultimate Controls */}
-        <div className="absolute bottom-2.5 right-2.5 flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              triggerPreviewStrike();
-            }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg bg-[#141A26]/90 hover:bg-[#222B3E] active:scale-95 border border-white/20 text-[11px] font-semibold text-slate-100 transition-all cursor-pointer whitespace-nowrap"
-          >
-            <Swords className="w-3.5 h-3.5 shrink-0 text-amber-300" />
-            Test Strike
-          </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              triggerPreviewUltimate();
-            }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg bg-amber-500 hover:bg-amber-400 active:scale-95 text-[11px] font-bold text-slate-950 transition-all cursor-pointer whitespace-nowrap shadow-md shadow-amber-500/20"
-          >
-            <Flame className="w-3.5 h-3.5 shrink-0" />
-            Preview Ultimate
-          </button>
         </div>
       </div>
     </div>

@@ -1,27 +1,38 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Eye,
+  EyeOff,
+  LayoutGrid,
   LogOut,
   Map,
   Monitor,
   Music,
   Shield,
   Smartphone,
+  Sparkles,
   Trophy,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
+import { useHeroArtStyle } from './client/heroArtStyle';
 import { LayoutModeProvider, useLayoutMode } from './client/layoutMode';
 import { soundFx } from './client/sound';
 import { useGameSocket } from './client/useGameSocket';
 import { ArenaBattleView } from './components/ArenaBattleView';
 import { HeroSheetCard, StandingsCard } from './components/HeroAndStandingsRail';
-import { LevelUpDraftModal } from './components/LevelUpDraftModal';
+import {
+  RoundTransitionData,
+  RoundTransitionOverlay,
+  ScreenTransitionKind,
+} from './components/RoundTransitionOverlay';
 import { StageMapPanel } from './components/StageMapPanel';
 import { TitleAndLobby } from './components/TitleAndLobby';
 import { VictoryScreen } from './components/VictoryScreen';
 
-type MobileTab = 'stage' | 'hero' | 'standings';
+type MobileTab = 'stage' | 'deck' | 'hero' | 'standings';
+
+const SHOW_SCENE_STORAGE_KEY = 'crownfall_show_game_scene_v1';
 
 function CrownfallShell() {
   const {
@@ -34,6 +45,7 @@ function CrownfallShell() {
     clearError,
     clearLatestOutcome,
     createRoom,
+    quickmatch,
     joinRoom,
     leaveRoom,
     refreshRooms,
@@ -44,6 +56,16 @@ function CrownfallShell() {
     startMatch,
     pickCard,
     resignToShopping,
+    swapTurnSlots,
+    removeTurnSlot,
+    assignTurnSlot,
+    autofillWaitSlots,
+    setPrepStance,
+    setUltimateChoice,
+    assignPassiveSlot,
+    removePassiveSlot,
+    assignCompanionSlot,
+    removeCompanionSlot,
     equipRelic,
     unequipRelic,
     upgradeRelic,
@@ -51,22 +73,72 @@ function CrownfallShell() {
     scrapRelic,
     craftRelicFromMaterials,
     closeBlacksmith,
-    pickLevelUpSkill,
+    backToShopTrip,
     buyShopItem,
+    transmuteShopSkills,
     closeShop,
+    scrapStationRelic,
+    scrapStationMaterials,
+    scrapStationSkill,
+    scrapStationPawnHp,
+    closeScrapStation,
     rollGamble,
+    rollRelicRoulette,
+    rollDicePit,
     cancelGamble,
+    proceedToFight,
     finishPrepEarly,
     readyForNextStage,
     playAgain,
   } = useGameSocket();
 
   const { layoutMode, isPhone, setLayoutMode } = useLayoutMode();
+  const {
+    skinIndex,
+    skinCount,
+    ownedSkinCount,
+    skinLabel,
+    skinShortLabel,
+    skinAccentClass,
+    toggleHeroArtStyle,
+  } = useHeroArtStyle();
   const [muted, setMuted] = useState(false);
   const [musicEnabled, setMusicEnabled] = useState(true);
   const [mobileTab, setMobileTab] = useState<MobileTab>('stage');
+  const [showGameScene, setShowGameScene] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    return window.localStorage.getItem(SHOW_SCENE_STORAGE_KEY) !== 'false';
+  });
   const [countdownSec, setCountdownSec] = useState<number | null>(null);
   const [pvePlaying, setPvePlaying] = useState(false);
+  const [roundTransition, setRoundTransition] = useState<RoundTransitionData | null>(null);
+  const lastTransitionKeyRef = useRef<string | null>(null);
+  const transitionSeqRef = useRef(0);
+
+  const dismissRoundTransition = useCallback(() => {
+    setRoundTransition(null);
+  }, []);
+
+  const triggerScreenTransition = useCallback(
+    (opts: {
+      kind: ScreenTransitionKind;
+      kicker?: string;
+      title?: string;
+      subtitle?: string;
+      stage?: number;
+    }) => {
+      transitionSeqRef.current += 1;
+      setRoundTransition({
+        id: transitionSeqRef.current,
+        stage: opts.stage ?? room?.stage ?? 1,
+        kind: opts.kind,
+        kicker: opts.kicker,
+        title: opts.title,
+        subtitle: opts.subtitle,
+      });
+    },
+    [room?.stage]
+  );
 
   const initialRoomParam =
     typeof window !== 'undefined'
@@ -76,6 +148,66 @@ function CrownfallShell() {
   useEffect(() => {
     setMobileTab('stage');
   }, [room?.phase, room?.stage]);
+
+  const me = room && playerId ? room.players.find((p) => p.id === playerId) : undefined;
+  const isPostDuelSlotReward = Boolean(
+    room && room.phase === 'PREP' && room.stage > 1 && me && !me.eliminated && me.roundStep === 'slot_unlock'
+  );
+
+  // Cinematic between-round, 1v1 reward, & 1v1 arena transition overlay
+  useEffect(() => {
+    if (!room || (room.phase !== 'PREP' && room.phase !== 'BATTLE')) {
+      lastTransitionKeyRef.current = null;
+      setRoundTransition(null);
+      return;
+    }
+    const phaseBucket =
+      room.phase === 'BATTLE'
+        ? 'BATTLE'
+        : isPostDuelSlotReward
+          ? 'SLOT_REWARD'
+          : 'ROUND_START';
+    const key = `${room.code}:${room.stage}:${phaseBucket}`;
+    if (lastTransitionKeyRef.current === key) return;
+    lastTransitionKeyRef.current = key;
+
+    if (room.phase === 'BATTLE') {
+      const myDuel = room.currentDuels.find(
+        (d) => d.leftPlayerId === playerId || (!d.isGhostMatch && d.rightPlayerId === playerId)
+      );
+      const opponentName = myDuel
+        ? myDuel.leftPlayerId === playerId
+          ? myDuel.rightName
+          : myDuel.leftName
+        : undefined;
+      triggerScreenTransition({
+        stage: room.stage,
+        kind: 'duel',
+        kicker: `Round ${room.stage} · 1v1 Arena`,
+        title: '1V1 DUEL',
+        subtitle: opponentName ? `vs ${opponentName}` : 'Enter the Arena',
+      });
+    } else if (isPostDuelSlotReward) {
+      triggerScreenTransition({
+        stage: Math.max(1, room.stage - 1),
+        kind: 'spoils',
+        kicker: `Round ${Math.max(1, room.stage - 1)} · 1v1 Fight Reward`,
+        title: 'UNLOCK A SLOT',
+        subtitle: 'Expand Your Preparation Board',
+      });
+    } else {
+      triggerScreenTransition({
+        stage: room.stage,
+        kind: 'round',
+      });
+    }
+  }, [room?.code, room?.stage, room?.phase, isPostDuelSlotReward, playerId, triggerScreenTransition]);
+
+  useEffect(() => {
+    if (pvePlaying && mobileTab === 'deck') {
+      setMobileTab('stage');
+    }
+  }, [pvePlaying, mobileTab]);
 
   useEffect(() => {
     const deadline =
@@ -99,11 +231,12 @@ function CrownfallShell() {
     return () => clearInterval(id);
   }, [room?.phase, room?.prepDeadlineMs, room?.summaryDeadlineMs]);
 
-  // Switch seamlessly between the 2 soundtrack themes: 1v1 Battle anthem vs Preparation theme
+  // Switch seamlessly between Preparation tracks and Battle track
   useEffect(() => {
-    const targetTrack = room?.phase === 'BATTLE' ? 'battle' : 'prep';
-    soundFx.setMusicTrack(targetTrack);
-  }, [room?.phase]);
+    const isBattle = room?.phase === 'BATTLE' || pvePlaying;
+    const rotatePrep = room?.phase === 'PREP' && !pvePlaying;
+    soundFx.setMusicTrack(isBattle ? 'battle' : 'prep', rotatePrep);
+  }, [room?.phase, pvePlaying]);
 
   function toggleMute() {
     const next = !muted;
@@ -117,12 +250,19 @@ function CrownfallShell() {
     soundFx.setMusicEnabled(next);
   }
 
-  const me = room && playerId ? room.players.find((p) => p.id === playerId) : undefined;
+  function toggleGameScene() {
+    soundFx.cardHover();
+    setShowGameScene((prev) => {
+      const next = !prev;
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(SHOW_SCENE_STORAGE_KEY, String(next));
+      }
+      return next;
+    });
+  }
+
   const inActiveMatch = room && (room.phase === 'PREP' || room.phase === 'BATTLE') && me;
-  const activeDraft =
-    inActiveMatch && room.phase === 'PREP' && !pvePlaying && me.pendingLevelUps.length > 0
-      ? me.pendingLevelUps[0]
-      : null;
+  const canOpenDeck = Boolean(inActiveMatch && room?.phase === 'PREP' && !me?.eliminated && !pvePlaying);
 
   return (
     <div
@@ -135,17 +275,17 @@ function CrownfallShell() {
           isPhone ? 'max-w-[430px] border-x border-white/10 shadow-2xl shadow-black/70' : ''
         }`}
       >
-        {/* Compact Single-Row Top Bar with PC / Portrait Phone Layout Switcher */}
+        {/* Compact Single-Row Top Bar */}
         <header className="sticky top-0 z-30 bg-[#0D1117]/95 backdrop-blur border-b border-white/10">
           <div
-            className={`mx-auto flex items-center justify-between gap-2 ${
-              isPhone ? 'px-2.5 h-11' : 'max-w-[1440px] px-3 sm:px-4 h-12 sm:gap-4'
+            className={`mx-auto flex items-center justify-between gap-1.5 ${
+              isPhone ? 'px-2 h-10' : 'max-w-[1440px] px-3 sm:px-4 h-11 sm:gap-3'
             }`}
           >
             <div className="flex items-center gap-1.5 min-w-0">
               <span
                 className={`font-display font-bold tracking-wide text-slate-50 whitespace-nowrap shrink-0 ${
-                  isPhone ? 'text-sm' : 'text-sm sm:text-lg'
+                  isPhone ? 'text-xs' : 'text-sm sm:text-base'
                 }`}
               >
                 {isPhone ? 'Crownfall' : 'Crownfall Arena'}
@@ -154,16 +294,16 @@ function CrownfallShell() {
                 <span
                   className={`${
                     isPhone ? 'inline' : 'md:hidden'
-                  } text-[11px] font-mono tabular-nums text-amber-300 truncate`}
+                  } text-[10px] font-mono tabular-nums text-amber-300 truncate`}
                 >
-                  · S{room.stage}
+                  · {isPostDuelSlotReward ? `R${Math.max(1, room.stage - 1)} Reward` : `R${room.stage}`}
                   {countdownSec !== null ? ` · ${countdownSec}s` : ''}
                 </span>
               )}
             </div>
 
             {!isPhone && (
-              <div className="hidden md:flex items-center gap-4 text-xs text-slate-300 whitespace-nowrap">
+              <div className="hidden md:flex items-center gap-3 text-xs text-slate-300 whitespace-nowrap">
                 {room ? (
                   <>
                     <span className="font-mono text-amber-300 font-semibold">Room {room.code}</span>
@@ -171,11 +311,13 @@ function CrownfallShell() {
                     <span>
                       {room.phase === 'LOBBY'
                         ? 'Lobby'
-                        : room.phase === 'PREP'
-                          ? `Stage ${room.stage} · ${room.stageTheme.name}`
-                          : room.phase === 'BATTLE'
-                            ? `Stage ${room.stage} · 1v1 Arena`
-                            : 'Final Results'}
+                        : isPostDuelSlotReward
+                          ? `Round ${Math.max(1, room.stage - 1)} · 1v1 Reward`
+                          : room.phase === 'PREP'
+                            ? `Round ${room.stage}`
+                            : room.phase === 'BATTLE'
+                              ? `Round ${room.stage} · 1v1`
+                              : 'Final Results'}
                     </span>
                     {countdownSec !== null && (
                       <>
@@ -188,13 +330,92 @@ function CrownfallShell() {
                   </>
                 ) : (
                   <span className="text-slate-400">
-                    {connected ? 'Multiplayer Server Ready' : 'Connecting to Server...'}
+                    {connected ? 'Server Ready' : 'Connecting...'}
                   </span>
                 )}
               </div>
             )}
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1 shrink-0">
+              {/* On-Demand Deck Button on PC */}
+              {!isPhone && canOpenDeck && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundFx.cardHover();
+                    setMobileTab((t) => {
+                      const next = t === 'deck' ? 'stage' : 'deck';
+                      if (next === 'deck') {
+                        triggerScreenTransition({
+                          kind: 'prep',
+                          kicker: 'War Table',
+                          title: 'DECK & PREP',
+                          subtitle: 'Arrange Skills, Relics & Allies',
+                        });
+                      }
+                      return next;
+                    });
+                  }}
+                  title="Open or close Deck & Preparation board"
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 min-h-[30px] rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    mobileTab === 'deck'
+                      ? 'bg-amber-500 text-slate-950 border-amber-400'
+                      : 'bg-[#161C26] hover:bg-[#1F2735] border-amber-400/40 text-amber-200'
+                  }`}
+                >
+                  <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
+                  <span>{mobileTab === 'deck' ? 'Play' : 'Deck'}</span>
+                </button>
+              )}
+
+              {/* Switchable Game Scene Mockup Toggle (On / Off) */}
+              {inActiveMatch && room.phase === 'PREP' && !me.eliminated && (
+                <button
+                  type="button"
+                  onClick={toggleGameScene}
+                  aria-pressed={showGameScene}
+                  title={
+                    showGameScene
+                      ? 'Scene On — click to hide game scene for compact 1-screen view'
+                      : 'Scene Off — click to show game scene above cards'
+                  }
+                  className={`inline-flex items-center gap-1 px-1.5 sm:px-2 py-1 min-h-[30px] rounded-lg border text-[10px] sm:text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    showGameScene
+                      ? 'bg-[#161C26] hover:bg-[#1F2735] border-emerald-400/40 text-emerald-300'
+                      : 'bg-[#161C26] hover:bg-[#1F2735] border-white/15 text-slate-400'
+                  }`}
+                >
+                  {showGameScene ? (
+                    <Eye className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <EyeOff className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span>{isPhone ? (showGameScene ? 'Scene' : 'No Scene') : `Scene: ${showGameScene ? 'On' : 'Off'}`}</span>
+                </button>
+              )}
+
+              {/* Owned Hero Skin Switcher (cycles unlocked skins; unlock more in Skin Store) */}
+              <button
+                type="button"
+                onClick={() => {
+                  toggleHeroArtStyle();
+                  soundFx.cardHover();
+                }}
+                title={
+                  ownedSkinCount > 1
+                    ? `Skin S${skinIndex}: ${skinLabel} (${ownedSkinCount}/${skinCount} owned) — click to switch`
+                    : `Skin S${skinIndex}: ${skinLabel} (Base Skin) — unlock more skins with Fragments in Skin Store`
+                }
+                className={`inline-flex items-center gap-1 px-1.5 sm:px-2 py-1 min-h-[30px] rounded-lg border text-[10px] sm:text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${skinAccentClass}`}
+              >
+                <Sparkles className="w-3 h-3 shrink-0 text-amber-400" />
+                <span>
+                  {isPhone
+                    ? `S${skinIndex}`
+                    : `S${skinIndex} · ${skinShortLabel} (${ownedSkinCount}/${skinCount})`}
+                </span>
+              </button>
+
               {/* Computer / Portrait Phone Layout Switcher */}
               <div
                 role="group"
@@ -206,28 +427,28 @@ function CrownfallShell() {
                   onClick={() => setLayoutMode('pc')}
                   aria-pressed={layoutMode === 'pc'}
                   title="Computer Layout"
-                  className={`inline-flex items-center gap-1 px-2 py-1.5 min-h-[32px] rounded-md text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`inline-flex items-center gap-1 px-1.5 sm:px-2 py-1 min-h-[28px] rounded-md text-[10px] sm:text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                     layoutMode === 'pc'
                       ? 'bg-amber-500 text-slate-950'
                       : 'text-slate-400 hover:text-slate-100'
                   }`}
                 >
-                  <Monitor className="w-3.5 h-3.5 shrink-0" />
-                  <span>PC</span>
+                  <Monitor className="w-3 h-3 shrink-0" />
+                  {!isPhone && <span>PC</span>}
                 </button>
                 <button
                   type="button"
                   onClick={() => setLayoutMode('phone')}
                   aria-pressed={layoutMode === 'phone'}
                   title="Portrait Phone Layout"
-                  className={`inline-flex items-center gap-1 px-2 py-1.5 min-h-[32px] rounded-md text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`inline-flex items-center gap-1 px-1.5 sm:px-2 py-1 min-h-[28px] rounded-md text-[10px] sm:text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                     layoutMode === 'phone'
                       ? 'bg-amber-500 text-slate-950'
                       : 'text-slate-400 hover:text-slate-100'
                   }`}
                 >
-                  <Smartphone className="w-3.5 h-3.5 shrink-0" />
-                  <span>Phone</span>
+                  <Smartphone className="w-3 h-3 shrink-0" />
+                  {!isPhone && <span>Phone</span>}
                 </button>
               </div>
 
@@ -238,27 +459,16 @@ function CrownfallShell() {
                 aria-pressed={musicEnabled && !muted}
                 title={
                   musicEnabled && !muted
-                    ? room?.phase === 'BATTLE'
-                      ? 'Music: 1v1 Battle Theme (Click to mute music)'
-                      : 'Music: Preparation Theme (Click to mute music)'
+                    ? `Now Playing: ${soundFx.getCurrentTrackTitle()} (Click to mute music)`
                     : 'Music Off (Click to enable)'
                 }
-                className={`inline-flex items-center gap-1 px-2 py-2 min-h-[36px] rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center gap-1 px-1.5 sm:px-2 py-1.5 min-h-[30px] rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   musicEnabled && !muted
                     ? 'bg-amber-500/15 border-amber-400/40 text-amber-300 hover:bg-amber-500/25'
                     : 'bg-[#161C26] border-white/10 text-slate-500 hover:text-slate-300'
                 }`}
               >
                 <Music className="w-3.5 h-3.5 shrink-0" />
-                {!isPhone && (
-                  <span className="hidden sm:inline">
-                    {musicEnabled && !muted
-                      ? room?.phase === 'BATTLE'
-                        ? 'Battle Music'
-                        : 'Prep Music'
-                      : 'Music Off'}
-                  </span>
-                )}
               </button>
 
               <button
@@ -266,9 +476,9 @@ function CrownfallShell() {
                 onClick={toggleMute}
                 aria-label={muted ? 'Unmute all audio' : 'Mute all audio'}
                 title={muted ? 'Unmute all audio' : 'Mute all audio'}
-                className="p-2 min-h-[36px] min-w-[36px] rounded-lg bg-[#161C26] hover:bg-[#1F2735] border border-white/10 text-slate-300 transition-colors cursor-pointer flex items-center justify-center shrink-0"
+                className="p-1.5 min-h-[30px] min-w-[30px] rounded-lg bg-[#161C26] hover:bg-[#1F2735] border border-white/10 text-slate-300 transition-colors cursor-pointer flex items-center justify-center shrink-0"
               >
-                {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
               </button>
 
               {room && (
@@ -276,7 +486,7 @@ function CrownfallShell() {
                   type="button"
                   onClick={leaveRoom}
                   aria-label="Leave room"
-                  className="inline-flex items-center gap-1.5 px-2.5 py-2 min-h-[36px] rounded-lg bg-[#161C26] hover:bg-[#1F2735] border border-white/10 text-xs font-medium text-slate-300 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1 px-2 py-1.5 min-h-[30px] rounded-lg bg-[#161C26] hover:bg-[#1F2735] border border-white/10 text-xs font-medium text-slate-300 transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <LogOut className="w-3.5 h-3.5" />
                   {!isPhone && <span className="hidden sm:inline">Leave</span>}
@@ -288,7 +498,7 @@ function CrownfallShell() {
 
         {/* Error Notification Banner */}
         {errorMessage && (
-          <div className="bg-rose-950/90 border-b border-rose-500/40 px-3 py-2">
+          <div className="bg-rose-950/90 border-b border-rose-500/40 px-3 py-1.5">
             <div className="max-w-7xl mx-auto flex items-center justify-between gap-3 text-xs text-rose-100">
               <span>{errorMessage}</span>
               <button
@@ -313,6 +523,7 @@ function CrownfallShell() {
               openRooms={openRooms}
               initialJoinCode={initialRoomParam}
               onCreateRoom={createRoom}
+              onQuickmatch={quickmatch}
               onJoinRoom={joinRoom}
               onRefreshRooms={refreshRooms}
               onSelectClass={selectClass}
@@ -334,32 +545,34 @@ function CrownfallShell() {
               <div
                 className={`mx-auto ${
                   isPhone
-                    ? 'px-2.5 pt-2 pb-20'
-                    : 'max-w-[1440px] px-2.5 sm:px-4 pt-2 sm:pt-3 pb-20 lg:pb-4'
+                    ? 'px-2 pt-1.5 pb-16'
+                    : 'max-w-[1440px] px-2.5 sm:px-4 pt-2 pb-16 lg:pb-3'
                 }`}
               >
                 <div
                   className={`grid items-start ${
-                    isPhone ? 'grid-cols-1 gap-3' : 'grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-4'
+                    isPhone ? 'grid-cols-1 gap-2' : 'grid-cols-1 lg:grid-cols-12 gap-3'
                   }`}
                 >
                   <div
                     className={
                       isPhone
-                        ? mobileTab !== 'stage'
+                        ? mobileTab !== 'stage' && mobileTab !== 'deck'
                           ? 'hidden'
                           : 'block'
-                        : `lg:col-span-8 ${mobileTab !== 'stage' ? 'hidden lg:block' : 'block'}`
+                        : `lg:col-span-8 ${
+                            mobileTab !== 'stage' && mobileTab !== 'deck' ? 'hidden lg:block' : 'block'
+                          }`
                     }
                   >
                     {room.phase === 'PREP' ? (
                       me.eliminated ? (
                         <div className="bg-[#151A24] border border-white/10 rounded-xl p-6 text-center space-y-3">
                           <h2 className="font-display text-xl font-bold text-slate-100">
-                            Spectating Stage {room.stage}
+                            Spectating Round {room.stage}
                           </h2>
                           <p className="text-sm text-slate-400">
-                            You were eliminated in Stage {me.eliminatedStage}. Surviving fighters are preparing for the next 1v1 clash.
+                            Eliminated in Round {me.eliminatedStage}.
                           </p>
                         </div>
                       ) : (
@@ -367,20 +580,46 @@ function CrownfallShell() {
                           room={room}
                           me={me}
                           latestOutcome={latestOutcome}
+                          showGameScene={showGameScene}
+                          deckOpen={mobileTab === 'deck'}
+                          onCloseDeck={() => setMobileTab('stage')}
                           onPickCard={pickCard}
                           onResignToShopping={resignToShopping}
+                          onSwapTurnSlots={swapTurnSlots}
+                          onRemoveTurnSlot={removeTurnSlot}
+                          onAssignTurnSlot={assignTurnSlot}
+                          onAutofillWaitSlots={autofillWaitSlots}
+                          onSetPrepStance={setPrepStance}
+                          onSetUltimateChoice={setUltimateChoice}
+                          onAssignPassiveSlot={assignPassiveSlot}
+                          onRemovePassiveSlot={removePassiveSlot}
+                          onEquipRelic={equipRelic}
+                          onUnequipRelic={unequipRelic}
+                          onAssignCompanionSlot={assignCompanionSlot}
+                          onRemoveCompanionSlot={removeCompanionSlot}
+                          onBackToShopTrip={backToShopTrip}
                           onBuyShopItem={buyShopItem}
+                          onTransmuteShopSkills={transmuteShopSkills}
                           onCloseShop={closeShop}
+                          onScrapStationRelic={scrapStationRelic}
+                          onScrapStationMaterials={scrapStationMaterials}
+                          onScrapStationSkill={scrapStationSkill}
+                          onScrapStationPawnHp={scrapStationPawnHp}
+                          onCloseScrapStation={closeScrapStation}
                           onRollGamble={rollGamble}
+                          onRollRelicRoulette={rollRelicRoulette}
+                          onRollDicePit={rollDicePit}
                           onCancelGamble={cancelGamble}
                           onUpgradeRelic={upgradeRelic}
                           onMergeRelics={mergeRelics}
                           onScrapRelic={scrapRelic}
                           onCraftRelic={craftRelicFromMaterials}
                           onCloseBlacksmith={closeBlacksmith}
+                          onProceedToFight={proceedToFight}
                           onFinishPrep={finishPrepEarly}
                           onDismissOutcome={clearLatestOutcome}
                           onPvePlayingChange={setPvePlaying}
+                          onTriggerScreenTransition={triggerScreenTransition}
                         />
                       )
                     ) : (
@@ -392,7 +631,7 @@ function CrownfallShell() {
                     )}
                   </div>
 
-                  <aside className={isPhone ? 'space-y-3' : 'lg:col-span-4 space-y-3'}>
+                  <aside className={isPhone ? 'space-y-2.5' : 'lg:col-span-4 space-y-3'}>
                     <div
                       className={
                         isPhone
@@ -428,7 +667,7 @@ function CrownfallShell() {
                 </div>
               </div>
 
-              {/* Phone Thumb-Zone Fixed Bottom Tab Bar */}
+              {/* Phone Thumb-Zone Fixed Bottom Tab Bar (Play · Deck · Hero · Standings) */}
               <nav
                 aria-label="Mobile match navigation"
                 className={`${
@@ -436,42 +675,67 @@ function CrownfallShell() {
                 } fixed bottom-0 left-0 right-0 z-40`}
               >
                 <div
-                  className={`mx-auto h-14 bg-[#0D1117]/95 backdrop-blur-md border-t border-white/10 ${
+                  className={`mx-auto h-13 bg-[#0D1117]/95 backdrop-blur-md border-t border-white/10 ${
                     isPhone ? 'max-w-[430px] border-x border-white/10' : 'w-full'
                   }`}
                 >
-                  <div className="grid grid-cols-3 h-full max-w-lg mx-auto">
+                  <div className="grid grid-cols-4 h-full max-w-lg mx-auto">
                     <button
                       type="button"
                       onClick={() => setMobileTab('stage')}
-                      className={`flex flex-col items-center justify-center gap-0.5 min-h-[44px] text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                      className={`flex flex-col items-center justify-center gap-0.5 min-h-[44px] text-[10px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                         mobileTab === 'stage' ? 'text-amber-400' : 'text-slate-400 hover:text-slate-200'
                       }`}
                     >
-                      <Map className="w-5 h-5" />
-                      <span>{room.phase === 'PREP' ? 'Play' : '1v1 Arena'}</span>
+                      <Map className="w-4 h-4" />
+                      <span>{room.phase === 'PREP' ? 'Play' : '1v1'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canOpenDeck}
+                      onClick={() => {
+                        soundFx.cardHover();
+                        setMobileTab((t) => {
+                          const next = t === 'deck' ? 'stage' : 'deck';
+                          if (next === 'deck') {
+                            triggerScreenTransition({
+                              kind: 'prep',
+                              kicker: 'War Table',
+                              title: 'DECK & PREP',
+                              subtitle: 'Arrange Skills, Relics & Allies',
+                            });
+                          }
+                          return next;
+                        });
+                      }}
+                      className={`flex flex-col items-center justify-center gap-0.5 min-h-[44px] text-[10px] font-semibold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-35 disabled:cursor-not-allowed ${
+                        mobileTab === 'deck' ? 'text-amber-400' : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      <LayoutGrid className="w-4 h-4" />
+                      <span>Deck</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setMobileTab('hero')}
-                      className={`flex flex-col items-center justify-center gap-0.5 min-h-[44px] text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                      className={`flex flex-col items-center justify-center gap-0.5 min-h-[44px] text-[10px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                         mobileTab === 'hero' ? 'text-amber-400' : 'text-slate-400 hover:text-slate-200'
                       }`}
                     >
-                      <Shield className="w-5 h-5" />
-                      <span>Hero · Lv.{me.level}</span>
+                      <Shield className="w-4 h-4" />
+                      <span>Pwr {me.stats.powerRating}</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setMobileTab('standings')}
-                      className={`flex flex-col items-center justify-center gap-0.5 min-h-[44px] text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                      className={`flex flex-col items-center justify-center gap-0.5 min-h-[44px] text-[10px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                         mobileTab === 'standings'
                           ? 'text-amber-400'
                           : 'text-slate-400 hover:text-slate-200'
                       }`}
                     >
-                      <Trophy className="w-5 h-5" />
-                      <span>Standings</span>
+                      <Trophy className="w-4 h-4" />
+                      <span>Rank</span>
                     </button>
                   </div>
                 </div>
@@ -479,16 +743,10 @@ function CrownfallShell() {
             </>
           ) : null}
         </main>
-
-        {/* Level-Up Build Progression Choice Modal */}
-        {activeDraft && me && room && (
-          <LevelUpDraftModal
-            draft={activeDraft}
-            pendingCount={me.pendingLevelUps.length}
-            heroClassId={me.classId}
-            existingSkills={me.skills}
-            rivals={room.players.filter((p) => p.id !== me.id && !p.eliminated)}
-            onPickSkill={pickLevelUpSkill}
+        {roundTransition && (
+          <RoundTransitionOverlay
+            transition={roundTransition}
+            onComplete={dismissRoundTransition}
           />
         )}
       </div>

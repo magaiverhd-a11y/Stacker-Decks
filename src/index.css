@@ -65,9 +65,665 @@
   animation: hitShake 0.24s ease-out;
 }
 
+/* 3D Tabletop Card Flip Mechanics for the 3-Card Hand */
+.card-flip-scene {
+  perspective: 1100px;
+}
+
+.card-flip-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 0.38s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.28s ease;
+}
+
+.card-flip-inner.is-flipped-back {
+  transform: rotateY(180deg) scale(0.95);
+}
+
+.card-flip-inner.is-chosen {
+  transform: translateY(-8px) scale(1.03);
+}
+
+.card-flip-inner.is-dismissed {
+  transform: rotateY(180deg) scale(0.92);
+  opacity: 0.35;
+}
+
+.card-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.card-face-back {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  transform: rotateY(180deg);
+}
+
+@keyframes cardPickFlash {
+  0% {
+    box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.75);
+  }
+  100% {
+    box-shadow: 0 0 28px 6px rgba(251, 191, 36, 0);
+  }
+}
+
+.animate-card-pick-flash {
+  animation: cardPickFlash 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Tactile Preparation Board Card Placement & Stacking Animations */
+@keyframes cardSlam {
+  0% {
+    transform: translateY(-12px) scale(1.09);
+  }
+  42% {
+    transform: translateY(3px) scale(0.95);
+  }
+  72% {
+    transform: translateY(-2px) scale(1.02);
+  }
+  100% {
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes stackLayerCascade {
+  0% {
+    transform: translate(var(--stack-fan-x, 0px), var(--stack-fan-y, -12px))
+      rotate(var(--stack-fan-rot, 0deg)) scale(1.06);
+    opacity: 0.98;
+  }
+  55% {
+    transform: translate(var(--stack-rest-x, 0px), calc(var(--stack-rest-y, 0px) + 3px))
+      rotate(var(--stack-rest-rot, 0deg)) scale(0.97);
+  }
+  100% {
+    transform: translate(var(--stack-rest-x, 0px), var(--stack-rest-y, 0px))
+      rotate(var(--stack-rest-rot, 0deg)) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes stackBurstRing {
+  0% {
+    transform: scale(0.86);
+    opacity: 0.95;
+    box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.9), 0 0 22px rgba(251, 191, 36, 0.55);
+  }
+  100% {
+    transform: scale(1.16);
+    opacity: 0;
+    box-shadow: 0 0 0 1px rgba(251, 191, 36, 0), 0 0 32px rgba(251, 191, 36, 0);
+  }
+}
+
+@keyframes stackPopBadge {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 6px) scale(0.75);
+  }
+  22% {
+    opacity: 1;
+    transform: translate(-50%, -10px) scale(1.12);
+  }
+  75% {
+    opacity: 1;
+    transform: translate(-50%, -22px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -32px) scale(0.92);
+  }
+}
+
+@keyframes dropZonePulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.25);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(251, 191, 36, 0.42);
+  }
+}
+
+.animate-card-slam {
+  animation: cardSlam 0.36s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-stack-cascade {
+  animation: stackLayerCascade 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-stack-burst-ring {
+  animation: stackBurstRing 0.48s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-stack-pop-badge {
+  animation: stackPopBadge 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-drop-zone-pulse {
+  animation: dropZonePulse 1.2s ease-in-out infinite;
+}
+
+/* Subtle collectible-card foil sheen sweep (compositor-only transform/opacity) */
+.card-foil-sweep {
+  position: relative;
+  overflow: hidden;
+}
+
+.card-foil-sweep::after {
+  content: "";
+  position: absolute;
+  inset: -25%;
+  pointer-events: none;
+  background: linear-gradient(
+    112deg,
+    transparent 34%,
+    rgba(255, 244, 214, 0.14) 48%,
+    rgba(251, 191, 36, 0.22) 50%,
+    rgba(255, 244, 214, 0.08) 53%,
+    transparent 66%
+  );
+  transform: translateX(-115%) rotate(6deg);
+  opacity: 0;
+  transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease;
+  z-index: 25;
+}
+
+.card-foil-sweep:hover::after {
+  transform: translateX(115%) rotate(6deg);
+  opacity: 1;
+}
+
+@keyframes battleCardPopLeft {
+  0% {
+    opacity: 0;
+    transform: translate(-18px, 16px) scale(0.86) rotate(-7deg);
+  }
+  65% {
+    opacity: 1;
+    transform: translate(2px, -3px) scale(1.04) rotate(-2deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1) rotate(-2.5deg);
+  }
+}
+
+@keyframes battleCardPopRight {
+  0% {
+    opacity: 0;
+    transform: translate(18px, 16px) scale(0.86) rotate(7deg);
+  }
+  65% {
+    opacity: 1;
+    transform: translate(-2px, -3px) scale(1.04) rotate(2deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1) rotate(2.5deg);
+  }
+}
+
+@keyframes battleCardPopCenter {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -14px) scale(0.88);
+  }
+  70% {
+    opacity: 1;
+    transform: translate(-50%, 2px) scale(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+@keyframes actionIconActivate {
+  0% {
+    opacity: 0.95;
+    transform: translateY(0) scale(1);
+  }
+  28% {
+    opacity: 1;
+    transform: translateY(-10px) scale(1.28);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-22px) scale(1.42);
+  }
+}
+
+@keyframes miniCardGrowFade {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.86);
+  }
+  22% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1.06);
+  }
+  72% {
+    opacity: 1;
+    transform: translateY(-4px) scale(1.02);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-10px) scale(1.1);
+  }
+}
+
+.animate-battle-card-left {
+  animation: battleCardPopLeft 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-battle-card-right {
+  animation: battleCardPopRight 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-battle-card-center {
+  animation: battleCardPopCenter 0.26s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-action-icon-fire {
+  animation: actionIconActivate 0.95s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-mini-card-fade {
+  animation: miniCardGrowFade 1.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Cinematic Round Transition Curtain & Crest */
+@keyframes roundOverlayFade {
+  0% {
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  78% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes roundGateLeft {
+  0% {
+    transform: translateX(-105%);
+  }
+  20% {
+    transform: translateX(0%);
+  }
+  74% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-105%);
+  }
+}
+
+@keyframes roundGateRight {
+  0% {
+    transform: translateX(105%);
+  }
+  20% {
+    transform: translateX(0%);
+  }
+  74% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(105%);
+  }
+}
+
+@keyframes roundCrestReveal {
+  0% {
+    opacity: 0;
+    transform: scale(0.76) translateY(10px);
+  }
+  24% {
+    opacity: 1;
+    transform: scale(1.04) translateY(0);
+  }
+  36% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+  78% {
+    opacity: 1;
+    transform: scale(1.02) translateY(0);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.12) translateY(-8px);
+  }
+}
+
+@keyframes roundSlashSweep {
+  0% {
+    opacity: 0;
+    transform: translateX(-120%) skewX(-24deg);
+  }
+  30% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(140%) skewX(-24deg);
+  }
+}
+
+.animate-round-overlay {
+  animation: roundOverlayFade 1.38s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-round-gate-left {
+  animation: roundGateLeft 1.38s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-round-gate-right {
+  animation: roundGateRight 1.38s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-round-crest {
+  animation: roundCrestReveal 1.38s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-round-slash {
+  animation: roundSlashSweep 0.72s 0.14s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Distinctive Card Upgrade / Stack Fusion Celebration Burst */
+@keyframes cardUpgradeShockwave {
+  0% {
+    opacity: 0.95;
+    transform: scale(0.45);
+  }
+  55% {
+    opacity: 0.7;
+    transform: scale(1.25);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.65);
+  }
+}
+
+@keyframes cardUpgradeBannerPop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 14px) scale(0.72);
+  }
+  20% {
+    opacity: 1;
+    transform: translate(-50%, -6px) scale(1.08);
+  }
+  34% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+  78% {
+    opacity: 1;
+    transform: translate(-50%, -4px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -22px) scale(0.95);
+  }
+}
+
+@keyframes cardUpgradeSpin {
+  0% {
+    transform: rotate(0deg) scale(0.85);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: rotate(95deg) scale(1.2);
+    opacity: 0;
+  }
+}
+
+.animate-upgrade-shockwave {
+  animation: cardUpgradeShockwave 0.75s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-upgrade-banner {
+  animation: cardUpgradeBannerPop 1.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-upgrade-spin {
+  animation: cardUpgradeSpin 0.95s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Snappy In-Round Screen Transition (Prep, Fight, Spoils, Stations) */
+@keyframes screenOverlayFade {
+  0% {
+    opacity: 0;
+  }
+  16% {
+    opacity: 1;
+  }
+  72% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes screenGateLeft {
+  0% {
+    transform: translateX(-105%);
+  }
+  24% {
+    transform: translateX(0%);
+  }
+  68% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-105%);
+  }
+}
+
+@keyframes screenGateRight {
+  0% {
+    transform: translateX(105%);
+  }
+  24% {
+    transform: translateX(0%);
+  }
+  68% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(105%);
+  }
+}
+
+@keyframes screenCrestReveal {
+  0% {
+    opacity: 0;
+    transform: scale(0.82) translateY(8px);
+  }
+  28% {
+    opacity: 1;
+    transform: scale(1.03) translateY(0);
+  }
+  72% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.08) translateY(-6px);
+  }
+}
+
+.animate-screen-overlay {
+  animation: screenOverlayFade 0.86s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-screen-gate-left {
+  animation: screenGateLeft 0.86s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-screen-gate-right {
+  animation: screenGateRight 0.86s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-screen-crest {
+  animation: screenCrestReveal 0.86s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-screen-slash {
+  animation: roundSlashSweep 0.52s 0.08s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Tactile Card Selection Claim Ritual (Chosen Surge + Unchosen Dissolve + Flare) */
+@keyframes cardClaimSurge {
+  0% {
+    transform: translateY(0) scale(1);
+    filter: brightness(1);
+  }
+  30% {
+    transform: translateY(-14px) scale(1.07);
+    filter: brightness(1.22);
+  }
+  65% {
+    transform: translateY(-18px) scale(1.05);
+    filter: brightness(1.16);
+  }
+  100% {
+    transform: translateY(-28px) scale(1.1);
+    opacity: 0.92;
+    filter: brightness(1.28);
+  }
+}
+
+@keyframes cardClaimDismiss {
+  0% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(12px) scale(0.9) rotateY(22deg);
+    opacity: 0.16;
+    filter: saturate(0.35);
+  }
+}
+
+@keyframes cardClaimSheen {
+  0% {
+    opacity: 0;
+    transform: translateX(-130%) skewX(-22deg);
+  }
+  25% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(150%) skewX(-22deg);
+  }
+}
+
+@keyframes cardClaimRing {
+  0% {
+    opacity: 0.95;
+    transform: scale(0.75);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.32);
+  }
+}
+
+@keyframes cardSparkFly {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1.1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--spark-x, 0px), var(--spark-y, -48px)) scale(0.2);
+  }
+}
+
+.card-flip-inner.is-chosen {
+  animation: cardClaimSurge 0.46s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  z-index: 20;
+}
+
+.card-flip-inner.is-dismissed {
+  animation: cardClaimDismiss 0.36s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-card-claim-sheen {
+  animation: cardClaimSheen 0.44s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-card-claim-ring {
+  animation: cardClaimRing 0.46s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-card-spark-fly {
+  animation: cardSparkFly 0.48s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-float-damage,
-  .animate-hit-shake {
+  .animate-hit-shake,
+  .animate-card-pick-flash,
+  .animate-card-slam,
+  .animate-stack-cascade,
+  .animate-stack-burst-ring,
+  .animate-stack-pop-badge,
+  .animate-drop-zone-pulse,
+  .animate-battle-card-left,
+  .animate-battle-card-right,
+  .animate-battle-card-center,
+  .animate-action-icon-fire,
+  .animate-mini-card-fade,
+  .animate-round-overlay,
+  .animate-round-gate-left,
+  .animate-round-gate-right,
+  .animate-round-crest,
+  .animate-round-slash,
+  .animate-screen-overlay,
+  .animate-screen-gate-left,
+  .animate-screen-gate-right,
+  .animate-screen-crest,
+  .animate-screen-slash,
+  .animate-upgrade-shockwave,
+  .animate-upgrade-banner,
+  .animate-upgrade-spin,
+  .animate-card-claim-sheen,
+  .animate-card-claim-ring,
+  .animate-card-spark-fly {
     animation: none;
+  }
+  .card-flip-inner {
+    transition: opacity 0.15s ease;
+  }
+  .card-flip-inner.is-chosen,
+  .card-flip-inner.is-dismissed {
+    animation: none;
+  }
+  .card-foil-sweep::after {
+    display: none;
   }
 }

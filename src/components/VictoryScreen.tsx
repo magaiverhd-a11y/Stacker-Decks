@@ -1,6 +1,13 @@
-import { useEffect, useRef } from 'react';
-import { Crown, RotateCcw, LogOut } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Crown, Gem, LogOut, RotateCcw, Sparkles } from 'lucide-react';
 import { ARENA_BACKDROP_IMAGE, RARITY_TEXT } from '../client/assets';
+import {
+  MatchRewardReceipt,
+  awardMatchRewards,
+  getHeroLevelProgress,
+  getPlacementPayout,
+  useMetaProfile,
+} from '../client/metaProfile';
 import { soundFx } from '../client/sound';
 import {
   drawArenaBrazier,
@@ -9,7 +16,12 @@ import {
   drawPixelCrown,
   drawPixelVictoryPillar,
 } from '../client/spriteRenderer';
-import { COMPANION_CATALOG, HERO_CLASSES, SKILL_CATALOG } from '../shared/gameData';
+import {
+  COMPANION_CATALOG,
+  HERO_CLASSES,
+  SKILL_CATALOG,
+  TURN_CARD_CATALOG,
+} from '../shared/gameData';
 import { PlayerState, RoomState } from '../shared/gameTypes';
 import { BuildPathInline } from './AffinityIcons';
 import { HeroAvatar } from './HeroAvatar';
@@ -204,6 +216,26 @@ export function VictoryScreen({
   const champion = sorted[0];
   const iWon = champion?.id === playerId;
   const canRestart = room.hostId === playerId || room.soloMode;
+  const meta = useMetaProfile();
+  const [rewardReceipt, setRewardReceipt] = useState<MatchRewardReceipt | null>(null);
+
+  const myIndex = sorted.findIndex((p) => p.id === playerId);
+  const myPlayer = myIndex >= 0 ? sorted[myIndex] : undefined;
+  const myPlacement = myIndex >= 0 ? myIndex + 1 : sorted.length;
+  const humanCount = room.players.filter((p) => !p.isBot).length;
+  const isRankedMatch = !room.soloMode && humanCount > 1;
+  const matchKey = `${room.code}:${room.stage}:${room.championId ?? 'done'}:${myPlacement}:${myPlayer?.wins ?? 0}:${myPlayer?.losses ?? 0}`;
+
+  useEffect(() => {
+    if (!myPlayer) return;
+    const receipt = awardMatchRewards({
+      matchKey,
+      classId: myPlayer.classId,
+      placement: myPlacement,
+      isRanked: isRankedMatch,
+    });
+    setRewardReceipt(receipt);
+  }, [matchKey, myPlayer?.classId, myPlacement, isRankedMatch]);
 
   useEffect(() => {
     const id = setTimeout(() => {
@@ -212,6 +244,11 @@ export function VictoryScreen({
     }, 120);
     return () => clearTimeout(id);
   }, [iWon, room.championId]);
+
+  const myHeroProgress = myPlayer
+    ? getHeroLevelProgress(meta.heroes[myPlayer.classId]?.exp ?? 0)
+    : null;
+  const myPayoutMeta = getPlacementPayout(myPlacement);
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-8">
@@ -241,8 +278,13 @@ export function VictoryScreen({
                 <h1 className="text-3xl sm:text-4xl font-bold text-amber-100 [text-wrap:balance]">
                   {champion.name} Stands Victorious
                 </h1>
+                {champion.buildTitle && (
+                  <p className="font-display text-sm sm:text-base font-semibold text-amber-300">
+                    {champion.buildTitle}
+                  </p>
+                )}
                 <p className="text-sm text-slate-300">
-                  Level {champion.level} {HERO_CLASSES[champion.classId].name} · {champion.wins}W–{champion.losses}L · {champion.royaleHp} Crown HP Remaining
+                  {HERO_CLASSES[champion.classId].name} · {champion.wins}W–{champion.losses}L · {champion.royaleHp} Crown HP Remaining
                 </p>
                 <div className="flex justify-center pt-0.5">
                   <BuildPathInline profile={champion.buildProfile} />
@@ -252,10 +294,24 @@ export function VictoryScreen({
               <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1 text-xs font-mono tabular-nums text-slate-300 pt-1">
                 <span>HP {champion.stats.maxHp}</span>
                 <span>ATK {champion.stats.atk}</span>
-                <span>DEF {champion.stats.def}</span>
-                <span>SPD {champion.stats.spd.toFixed(2)}</span>
+                <span>ARM {champion.stats.def}</span>
+                <span>SPD {champion.stats.spd}/t</span>
+                <span>ULT +{champion.stats.ultRegen}/t</span>
                 <span>Power {champion.stats.powerRating}</span>
               </div>
+
+              {champion.turnSlots && champion.turnSlots.some(Boolean) && (
+                <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs font-mono tabular-nums text-sky-300">
+                  {champion.turnSlots.map((slot, idx) =>
+                    slot ? (
+                      <span key={`${slot.cardId}-${idx}`}>
+                        T{idx + 1}: {TURN_CARD_CATALOG[slot.cardId]?.name ?? slot.cardId} x
+                        {slot.stacks}
+                      </span>
+                    ) : null
+                  )}
+                </div>
+              )}
 
               {champion.skills.length > 0 && (
                 <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-amber-300">
@@ -285,6 +341,164 @@ export function VictoryScreen({
                 </div>
               )}
             </>
+          )}
+
+          {/* Post-Match Out-of-Game Rewards (Hero EXP & Fragments) */}
+          {rewardReceipt && myPlayer && myHeroProgress && (
+            <div className="w-full max-w-xl rounded-xl bg-[#0D121C]/90 border border-amber-400/40 p-3.5 sm:p-4 text-left space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-xs font-black text-amber-300">
+                    #{rewardReceipt.placement}
+                  </span>
+                  <span className="font-display text-sm font-bold text-slate-100">
+                    {myPayoutMeta.title} Rewards
+                  </span>
+                </div>
+                <span className="font-mono text-[11px] text-slate-400">
+                  {rewardReceipt.isRanked ? 'Live Ranked PvP' : 'Async Arena'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 font-mono text-xs tabular-nums">
+                <div className="rounded-lg bg-[#141A26] border border-sky-400/25 p-2">
+                  <div className="text-[10px] text-slate-400">
+                    {HERO_CLASSES[myPlayer.classId].name} EXP
+                  </div>
+                  <div className="font-bold text-sm text-sky-300">
+                    +{rewardReceipt.expGained} EXP
+                  </div>
+                </div>
+                <div className="rounded-lg bg-[#141A26] border border-amber-400/30 p-2">
+                  <div className="text-[10px] text-slate-400">Fragments Earned</div>
+                  <div className="font-bold text-sm text-amber-300 inline-flex items-center gap-1">
+                    <Gem className="w-3.5 h-3.5" />+{rewardReceipt.fragmentsGained}
+                    <span className="text-[10px] text-slate-400 font-normal">
+                      ({meta.fragments})
+                    </span>
+                  </div>
+                </div>
+                <div className="rounded-lg bg-[#141A26] border border-white/10 p-2 col-span-2 sm:col-span-1">
+                  <div className="text-[10px] text-slate-400">Hero Level</div>
+                  <div className="font-bold text-sm text-emerald-300">
+                    Lv. {myHeroProgress.level}
+                    {rewardReceipt.levelAfter > rewardReceipt.levelBefore && (
+                      <span className="ml-1 text-[10px] text-amber-300">UP!</span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 tabular-nums">
+                  <span>
+                    {HERO_CLASSES[myPlayer.classId].name} · Lv. {myHeroProgress.level}
+                  </span>
+                  <span>
+                    {myHeroProgress.isMax
+                      ? 'MAX LEVEL'
+                      : `${myHeroProgress.expIntoLevel}/${myHeroProgress.expNeededForNext} EXP`}
+                  </span>
+                </div>
+                <div className="h-1.5 rounded-full bg-[#070A10] overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-sky-400 to-amber-300 transition-all duration-500"
+                    style={{ width: `${Math.max(5, myHeroProgress.pct)}%` }}
+                  />
+                </div>
+              </div>
+
+              {rewardReceipt.newlyUnlockedCardNames.length > 0 && (
+                <div className="rounded-lg bg-amber-500/12 border border-amber-400/45 px-2.5 py-2 text-xs text-amber-200 flex items-start gap-2">
+                  <Sparkles className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                  <div>
+                    <span className="font-bold">New Deck Base Cards Unlocked: </span>
+                    <span className="text-slate-100">
+                      {rewardReceipt.newlyUnlockedCardNames.join(', ')}
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Post-Match Out-of-Game Rewards (Hero EXP & Fragments) */}
+          {rewardReceipt && myPlayer && myHeroProgress && (
+            <div className="w-full max-w-xl rounded-xl bg-[#0D121C]/90 border border-amber-400/40 p-3.5 sm:p-4 text-left space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-xs font-black text-amber-300">
+                    #{rewardReceipt.placement}
+                  </span>
+                  <span className="font-display text-sm font-bold text-slate-100">
+                    {myPayoutMeta.title} Rewards
+                  </span>
+                </div>
+                <span className="font-mono text-[11px] text-slate-400">
+                  {rewardReceipt.isRanked ? 'Live Ranked PvP' : 'Async Arena'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 font-mono text-xs tabular-nums">
+                <div className="rounded-lg bg-[#141A26] border border-sky-400/25 p-2">
+                  <div className="text-[10px] text-slate-400">
+                    {HERO_CLASSES[myPlayer.classId].name} EXP
+                  </div>
+                  <div className="font-bold text-sm text-sky-300">
+                    +{rewardReceipt.expGained} EXP
+                  </div>
+                </div>
+                <div className="rounded-lg bg-[#141A26] border border-amber-400/30 p-2">
+                  <div className="text-[10px] text-slate-400">Fragments Earned</div>
+                  <div className="font-bold text-sm text-amber-300 inline-flex items-center gap-1">
+                    <Gem className="w-3.5 h-3.5" />+{rewardReceipt.fragmentsGained}
+                    <span className="text-[10px] text-slate-400 font-normal">
+                      ({meta.fragments})
+                    </span>
+                  </div>
+                </div>
+                <div className="rounded-lg bg-[#141A26] border border-white/10 p-2 col-span-2 sm:col-span-1">
+                  <div className="text-[10px] text-slate-400">Hero Level</div>
+                  <div className="font-bold text-sm text-emerald-300">
+                    Lv. {myHeroProgress.level}
+                    {rewardReceipt.levelAfter > rewardReceipt.levelBefore && (
+                      <span className="ml-1 text-[10px] text-amber-300">UP!</span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 tabular-nums">
+                  <span>
+                    {HERO_CLASSES[myPlayer.classId].name} · Lv. {myHeroProgress.level}
+                  </span>
+                  <span>
+                    {myHeroProgress.isMax
+                      ? 'MAX LEVEL'
+                      : `${myHeroProgress.expIntoLevel}/${myHeroProgress.expNeededForNext} EXP`}
+                  </span>
+                </div>
+                <div className="h-1.5 rounded-full bg-[#070A10] overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-sky-400 to-amber-300 transition-all duration-500"
+                    style={{ width: `${Math.max(5, myHeroProgress.pct)}%` }}
+                  />
+                </div>
+              </div>
+
+              {rewardReceipt.newlyUnlockedCardNames.length > 0 && (
+                <div className="rounded-lg bg-amber-500/12 border border-amber-400/45 px-2.5 py-2 text-xs text-amber-200 flex items-start gap-2">
+                  <Sparkles className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                  <div>
+                    <span className="font-bold">New Deck Base Cards Unlocked: </span>
+                    <span className="text-slate-100">
+                      {rewardReceipt.newlyUnlockedCardNames.join(', ')}
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
           )}
 
           <div className="flex flex-wrap items-center justify-center gap-3 pt-4">
@@ -341,6 +555,11 @@ export function VictoryScreen({
                   <div className="min-w-0 space-y-0.5">
                     <div className="text-sm font-semibold text-slate-100 truncate">
                       {p.name}
+                      {p.buildTitle && (
+                        <span className="text-amber-300/85 font-normal ml-1.5 text-xs">
+                          · {p.buildTitle}
+                        </span>
+                      )}
                       {isMe && <span className="text-amber-400 ml-1.5 text-xs">(You)</span>}
                     </div>
                     <div className="flex items-center gap-2 flex-wrap text-xs text-slate-400">
